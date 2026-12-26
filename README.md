@@ -1,6 +1,6 @@
 # Arrivory
 
-A travel photo diary web app. Landing in a new country starts a 16-hour window to take a photo, and the window opens again at the same time each day of the trip. At the end of the year you pick a photo for each country, choose a format and share it to Instagram. The World tab shows how much of the world you've visited, on a map and as a library of stamps. "Beat my score" makes a Story card from your country count, and links ending `#score` or `#beat-14` open the country picker for friends. Each country also has its own completion and map, based on the regions you've explored there.
+A travel photo diary web app. Landing in a new country starts a 16-hour window to take a photo, and the window opens again at the same time each day of the trip. At the end of the year you pick a photo for each country, choose a format and share it to Instagram. The World tab shows how much of the world you've visited, on a map and as a library of stamps. "Beat my score" makes a Story card from your country count, and links ending `#score` or `#beat-14` open the country picker for friends. Every country has a stamp with its own outline, every region you tick adds another, and finishing a country turns its stamp gold. Each country also has its own completion and map, based on the regions you've explored there.
 
 ## See it live
 

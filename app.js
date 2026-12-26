@@ -2,7 +2,7 @@ import { WINDOW_HOURS, activeTrip, arrive, startDemo, skipAhead, windowAt, photo
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, toBlob, toJpeg, shrink } from './store.js';
 import { drawScene, FORMATS, drawScore as paintScore } from './pictures.js';
 import { drawMap, countryView } from './map.js';
-import { stamp, stampPicture } from './stamps.js';
+import { stamp, stampPicture, outline } from './stamps.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -422,14 +422,18 @@ function renderWorld() {
   const top = `<div class="top"><h1>World completion</h1></div>
     <div class="switch" role="group" aria-label="View"><button data-library="map" aria-pressed="${library === 'map'}">Map</button><button data-library="stamps" aria-pressed="${library === 'stamps'}">Stamps</button></div>`;
   const add = '<button class="big" id="open-score">Share my score</button><button class="big soft" id="add-places">Add countries you\'ve visited</button>';
-  if (library === 'stamps') { $('world').innerHTML = top + stampLibrary(c, first) + add; return; }
-  const explored = [...c.visited].reduce((n, code) => n + progress(code).have, 0);
+  if (library === 'stamps') {
+    $('world').innerHTML = top + stampLibrary(c, first) + add;
+    loadArt([...c.visited]).then(isNew => { if (isNew && tab() === 'world' && library === 'stamps') renderWorld(); });
+    return;
+  }
+  const ticked = [...c.visited].reduce((n, code) => n + progress(code).have, 0);
   const list = [...c.visited].sort((a, b) => (b === data.state.home) - (a === data.state.home) || (first[b] ?? 0) - (first[a] ?? 0) || countryName(a).localeCompare(countryName(b)));
   $('world').innerHTML = `${top}
     <div class="card"><div class="score"><b>${c.percent.toFixed(c.percent > 0 && c.percent < 10 ? 1 : 0)}%</b><span class="dim">${c.have} of ${c.total} countries</span></div><canvas id="map" role="img" aria-label="World map with the countries you've visited filled in"></canvas></div>
     ${add}
     <h3>Continents</h3><ul class="list">${c.continents.map(k => `<li><div class="bar-row"><div><span>${k.name}</span><span class="dim">${k.have} of ${k.total}</span></div><div class="meter"><i style="width:${k.have / k.total * 100}%"></i></div></div></li>`).join('')}</ul>
-    <div class="head"><h3>Your countries</h3>${explored ? `<span class="dim">${plural(explored, 'region')} explored</span>` : ''}</div>
+    <div class="head"><h3>Your countries</h3>${ticked ? `<span class="dim">${plural(ticked, 'region')} explored</span>` : ''}</div>
     <ul class="list">${list.map(code => {
       const p = progress(code);
       return `<li><button class="row" data-stamp="${code}"><span>${flag(code)} ${esc(countryName(code))}<small>${code === data.state.home ? 'Home' : first[code] ? show(first[code], { month: 'short', year: 'numeric' }) : 'Added'}${p.total ? `, ${p.have} of ${plural(p.total, 'region')}` : ''}</small></span><span class="end chev">${p.total ? `${p.percent}%` : ''}</span></button></li>`;
@@ -440,16 +444,49 @@ function renderWorld() {
 }
 const stampNote = (code, first) => code === data.state.home ? 'HOME' : first[code] ? show(first[code], { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase() : 'VISITED';
 
+// The outlines drawn on stamps, worked out once from the same files as the maps.
+const art = {};
+const NORTH = { US: 50, NO: 72 }; // leaves out Alaska and Svalbard, which would shrink the rest
+let countryArt = false;
+
+/** Gets the outlines for every country, and for the regions of the countries in `codes`. Returns true if any are new. */
+async function loadArt(codes = []) {
+  let isNew = false;
+  if (!countryArt) try {
+    const by = Object.groupBy ? Object.groupBy(await borders(), r => r.code) : (await borders()).reduce((o, r) => ((o[r.code] ||= []).push(r), o), {});
+    for (const code of CODES) art[code] = by[code] ? outline(by[code].filter(r => r.n < (NORTH[code] ?? 90))) : '';
+    countryArt = isNew = true;
+  } catch { /* the stamps show a plane instead */ }
+  for (const code of codes) {
+    if (!progress(code).have || art[code + '/']) continue;
+    const shapes = await regionShapes(code).catch(() => null);
+    if (!shapes) continue;
+    for (const name of regions[code]) art[`${code}/${name}`] = outline(shapes.filter(r => r.code === name));
+    art[code + '/'] = isNew = true;
+  }
+  return isNew;
+}
+
+const finished = code => progress(code).total > 0 && progress(code).percent === 100;
+const countryStamp = (code, note) => stamp(code, countryName(code), note && finished(code) ? 'COMPLETED' : note, art[code], !!note && finished(code));
+// A bracketed hint such as (Corfu, Zante) is too long for a stamp.
+const regionStamp = (code, name) => stamp(`${code}/${name}`, name.replace(/ \(.*/, ''), countryName(code).toUpperCase(), art[`${code}/${name}`]);
+const explored = code => (regions[code] ?? []).filter(n => data.state.regions[code]?.[n]);
+const regionStamps = code => `<div class="stamps">${explored(code).map(n => `<div role="img" aria-label="${esc(n)} stamp">${regionStamp(code, n)}</div>`).join('')}</div>`;
+
 function stampLibrary(c, first) {
   const group = (name, codes) => {
     const got = codes.filter(x => c.visited.has(x)).sort((a, b) => (first[a] ?? 0) - (first[b] ?? 0)), missing = codes.filter(x => !c.visited.has(x)).sort((a, b) => countryName(a).localeCompare(countryName(b), 'en-GB'));
     return { got: got.length, html: `<div class="card"><div class="head"><h2>${name}</h2><span class="dim">${missing.length ? `${got.length} of ${codes.length}` : 'Complete'}</span></div>
-      ${got.length ? `<div class="stamps">${got.map(x => `<button data-stamp="${x}" aria-label="${esc(countryName(x))} stamp${regions[x] ? `, ${progress(x).percent}% of regions explored` : ''}">${stamp(x, countryName(x), stampNote(x, first))}${regionMeter(x)}</button>`).join('')}</div>` : '<p class="dim">No stamps yet.</p>'}
-      ${missing.length ? `<details data-group="${name}" ${openGroups.has(name) ? 'open' : ''}><summary>${missing.length} still to collect</summary><div class="stamps small">${missing.map(x => `<div role="img" aria-label="${esc(countryName(x))}, not collected">${stamp(x, countryName(x))}</div>`).join('')}</div></details>` : ''}</div>` };
+      ${got.length ? `<div class="stamps">${got.map(x => `<button data-stamp="${x}" aria-label="${esc(countryName(x))} stamp${regions[x] ? `, ${progress(x).percent}% of regions explored` : ''}">${countryStamp(x, stampNote(x, first))}${regionMeter(x)}</button>`).join('')}</div>` : '<p class="dim">No stamps yet.</p>'}
+      ${missing.length ? `<details data-group="${name}" ${openGroups.has(name) ? 'open' : ''}><summary>${missing.length} still to collect</summary><div class="stamps small">${missing.map(x => `<div role="img" aria-label="${esc(countryName(x))}, not collected">${countryStamp(x)}</div>`).join('')}</div></details>` : ''}</div>` };
   };
   const groups = Object.entries(CONTINENTS).map(([name, codes]) => group(name, codes)).sort((a, b) => (b.got > 0) - (a.got > 0));
-  return `<div class="card score"><b>${c.have}</b><span class="dim">of ${c.total} stamps collected</span><div class="meter"><i style="width:${c.percent}%"></i></div></div>
-    ${groups.map(g => g.html).join('')}${c.territories.length ? group('Bonus stamps', c.territories).html.replace('Complete', 'Not part of the 195') : ''}`;
+  const withRegions = [...c.visited].filter(x => progress(x).have).sort((a, b) => progress(b).have - progress(a).have), count = withRegions.reduce((n, x) => n + progress(x).have, 0), gold = withRegions.filter(finished).length;
+  return `<div class="card score"><b>${c.have}</b><span class="dim">of ${c.total} country stamps${count ? `, ${plural(count, 'region stamp')}` : ''}${gold ? `, ${gold} gold` : ''}</span><div class="meter"><i style="width:${c.percent}%"></i></div></div>
+    ${groups.map(g => g.html).join('')}${c.territories.length ? group('Bonus stamps', c.territories).html.replace('Complete', 'Not part of the 195') : ''}
+    <h3>Region stamps</h3>
+    ${withRegions.map(x => `<div class="card"><button class="head" data-stamp="${x}"><h2>${flag(x)} ${esc(countryName(x))}</h2><span class="dim">${progress(x).have} of ${progress(x).total}</span></button>${regionStamps(x)}</div>`).join('') || '<div class="card"><p class="dim">Tap a country stamp and tick a region to collect its stamp. Collect them all and the country turns gold.</p></div>'}`;
 }
 
 const regionMeter = code => { const p = progress(code); return p.total ? `<div class="meter"><i class="${p.percent === 100 ? 'full' : ''}" style="width:${p.percent}%"></i></div>` : ''; };
@@ -465,7 +502,8 @@ function regionCard(code) {
   return `<div class="card regions"><div class="score" role="status">${regionScore(code, p)}</div>
     <canvas id="region-map" role="img" aria-label="Map of ${esc(countryName(code))} with the regions you've explored filled in"></canvas>
     <div class="chips">${regions[code].map(name => `<button class="chip" data-region="${esc(name)}" aria-pressed="${!!mine[name]}">${esc(name)}</button>`).join('')}</div>
-    <p class="dim">Tap each region you've explored.${data.state.locationOn ? ' Open the app while you\'re in one and it\'s ticked for you.' : ''}</p></div>`;
+    <p class="dim">Tap each region you've explored.${data.state.locationOn ? ' Open the app while you\'re in one and it\'s ticked for you.' : ''}</p></div>
+    <div id="region-stamps"></div>`;
 }
 
 let stampOpen = null;
@@ -476,8 +514,22 @@ $('stamp').addEventListener('click', async e => {
   b.setAttribute('aria-pressed', on);
   $('stamp').querySelector('.regions .score').innerHTML = regionScore(code, p);
   paintRegions();
+  paintStamps();
   await save();
 });
+
+/** Redraws the stamps on the open country: its own, which turns gold when every region is done, and one for each region. */
+async function paintStamps() {
+  const code = stampOpen;
+  const draw = () => {
+    if (code !== stampOpen || !$('region-stamps')) return;
+    const have = explored(code).length;
+    $('stamp').querySelector('.one').innerHTML = countryStamp(code, stampNote(code, firstLandings()));
+    $('region-stamps').innerHTML = have ? `<div class="card"><div class="head"><h2>Region stamps</h2><span class="dim">${have} of ${regions[code].length}</span></div>${regionStamps(code)}${finished(code) ? '' : '<p class="dim">Collect every region to turn the country stamp gold.</p>'}</div>` : '';
+  };
+  draw();
+  if (await loadArt([code])) draw();
+}
 
 async function paintRegions() {
   const code = stampOpen;
@@ -499,7 +551,7 @@ function openStamp(code) {
   stampOpen = code;
   const first = firstLandings(), trips = data.state.trips.filter(t => t.code === code), mine = data.photos.filter(p => p.code === code).sort((a, b) => a.at - b.at);
   $('stamp').innerHTML = `<header><span></span><h2>${flag(code)} ${esc(countryName(code))}</h2><button data-close class="strong">Done</button></header>
-    <div class="card one">${stamp(code, countryName(code), stampNote(code, first))}</div>
+    <div class="card one">${countryStamp(code, stampNote(code, first))}</div>
     ${regionCard(code)}
     <ul class="list"><li><div class="row"><span>${code === data.state.home ? 'Home country' : first[code] ? 'First landed' : 'Added by you'}</span><span class="end">${first[code] ? longDate(first[code]) : ''}</span></div></li>
       ${trips.length ? `<li><div class="row"><span>Trips</span><span class="end">${trips.length}</span></div></li>` : ''}</ul>
@@ -508,6 +560,7 @@ function openStamp(code) {
   $('stamp').showModal();
   $('stamp').scrollTop = 0;
   paintRegions();
+  paintStamps();
 }
 
 function mapColours(canvas) {
@@ -586,9 +639,11 @@ $('see-score').onclick = () => { $('places').close(); openScore(); };
 // Beat my score
 
 async function drawScore(d) {
+  await loadRegions();
+  await loadArt();
   // Home first, then a spread of the rest. The card has room for 20.
   const list = [...d.codes].sort((a, b) => b.home - a.home), shown = list.slice(0, 20);
-  const stamps = await Promise.all(shown.map(x => loadImage(stampPicture(x.code, x.name, x.home ? 'HOME' : 'VISITED'))));
+  const stamps = await Promise.all(shown.map(x => loadImage(stampPicture(x.code, x.name, finished(x.code) ? 'COMPLETED' : x.home ? 'HOME' : 'VISITED', art[x.code], finished(x.code)))));
   return paintScore({ ...d, stamps, more: list.length - shown.length });
 }
 

@@ -105,7 +105,9 @@ label.row{white-space:nowrap}
 .stamp .when{font-weight:700;letter-spacing:.02em}
 .ink0{--ink-colour:light-dark(#1f4fbf,#8db4ff)}.ink1{--ink-colour:light-dark(#b3261e,#ff9a8f)}.ink2{--ink-colour:light-dark(#176b3a,#74d99a)}
 .ink3{--ink-colour:light-dark(#6a35a8,#c9a2ff)}.ink4{--ink-colour:light-dark(#0b6b78,#6fd3e0)}.ink5{--ink-colour:light-dark(#9a4a00,#ffb66b)}
-.blank{--ink-colour:var(--dim)}.blank .edge>*{stroke-width:1.6;stroke-dasharray:5 5;opacity:.7}.blank text{font-weight:600}
+button.head{width:100%;text-align:left;min-height:44px;align-items:center}
+.gold{--ink-colour:light-dark(#8a6200,#ffd15c)}.gold .edge>*{fill:light-dark(#ffe9a8,#4a3600);stroke-width:5}
+.blank{--ink-colour:var(--dim)}.blank .edge>*{stroke-width:1.6;stroke-dasharray:5 5;opacity:.7}.blank .solid{opacity:.45}.blank text{font-weight:600}
 .one .stamp{width:min(66vw,260px);margin:auto}
 summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;color:var(--tint);cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}
