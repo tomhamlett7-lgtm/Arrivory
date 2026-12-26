@@ -34,4 +34,4 @@ Run the tests with `npm test` (needs Node 22 or later).
 
 ## Region data
 
-`regions.json` lists the regions of each country and `regions/` holds their outlines, both made from [Natural Earth](https://www.naturalearthdata.com) data (public domain). To change how areas are grouped or named, edit `tools/region-groups.mjs` and run `tools/build-regions.mjs`. Ticks are saved by name, so renaming a region loses them. `city-regions.json` moves ticks over from the short-lived version that used cities.
+`regions.json` lists the regions of each country and `region-shapes.json` holds their outlines, both made from [Natural Earth](https://www.naturalearthdata.com) data (public domain). To change how areas are grouped or named, edit `tools/region-groups.mjs` and run `tools/build-regions.mjs`. Ticks are saved by name, so renaming a region loses them. `city-regions.json` moves ticks over from the short-lived version that used cities.

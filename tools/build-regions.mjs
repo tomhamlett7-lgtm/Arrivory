@@ -1,10 +1,10 @@
 // Rebuilds the regions from Natural Earth data (public domain).
 // Run: npm i topojson-server topojson-client topojson-simplify && node tools/build-regions.mjs ne_10m_admin_1_states_provinces.geojson
 // The file comes from github.com/nvkelso/natural-earth-vector. Edit region-groups.mjs to change which areas count.
-// Writes regions.json { "ES": ["Andalusia", ...] } and regions/ES.json { per, shapes }. The shapes use the same format as
+// Writes regions.json { "ES": ["Andalusia", ...] } and region-shapes.json { "ES": { per, shapes } }. The shapes use the same format as
 // borders.json, in whole steps of 1/per of a degree. Small countries use finer steps.
 // People's ticks are saved by name, so don't rename a region.
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { CONTINENTS, TERRITORIES } from '../logic.js';
 import { GROUPED, BY_HAND, RENAME } from './region-groups.mjs';
@@ -68,9 +68,7 @@ const flatten = ring => {
 };
 const size = ring => Math.abs(ring.reduce((n, [x, y], i) => { const [a, b] = ring[(i + 1) % ring.length]; return n + x * b - a * y; }, 0) / 2);
 
-rmSync('regions', { recursive: true, force: true });
-mkdirSync('regions');
-const names = {}; let bytes = 0;
+const names = {}, outlines = {};
 for (const [code, areas] of Object.entries(sorted)) {
   const list = [...new Set(areas.map(a => a.name))].sort((a, b) => a.localeCompare(b, 'en-GB'));
   if (list.length < 2 || !wanted.has(code)) continue;
@@ -92,11 +90,10 @@ for (const [code, areas] of Object.entries(sorted)) {
     }
   }
   names[code] = list;
-  const text = JSON.stringify({ per, shapes: out });
-  bytes += text.length;
-  writeFileSync(`regions/${code}.json`, text);
+  outlines[code] = { per, shapes: out };
 }
 writeFileSync('regions.json', JSON.stringify(names));
+writeFileSync('region-shapes.json', JSON.stringify(outlines));
 console.log(problems.join('\n'));
-console.log(Object.keys(names).length, 'countries,', Object.values(names).flat().length, 'regions,', Math.round(bytes / 1024), 'KB');
+console.log(Object.keys(names).length, 'countries,', Object.values(names).flat().length, 'regions');
 for (const code in RENAME) for (const n in RENAME[code]) if (RENAME[code][n] && !byCode[code].some(a => a.name === n)) console.log(`${code}: nothing called ${n}`);

@@ -64,11 +64,13 @@ const loadRegions = () => regionsReady ||= getJson('regions.json').then(list => 
 const progress = code => regionProgress(data.state, code, regions[code]);
 
 /** The outlines of one country's regions, or null if it isn't split into any. */
+let shapesReady = null;
 const outlines = {};
 async function regionShapes(code) {
   await loadRegions();
   if (!regions[code]) return null;
-  return outlines[code] ||= getJson(`regions/${code}.json`).then(d => readBorders(d.shapes, d.per)).catch(e => { delete outlines[code]; throw e; });
+  const all = await (shapesReady ||= getJson('region-shapes.json').catch(e => { shapesReady = null; throw e; }));
+  return outlines[code] ||= readBorders(all[code].shapes, all[code].per);
 }
 
 function checkCountry() {

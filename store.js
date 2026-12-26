@@ -56,14 +56,14 @@ export function loadImage(src) {
   });
 }
 
-/** Some browsers occasionally never answer toBlob, so after two seconds this makes the picture the slower way. */
+/** Some browsers can leave toBlob waiting for a quiet moment, so after 0.4 seconds this makes the picture the slower way. */
 export const toBlob = canvas => new Promise((ok, no) => {
   const late = setTimeout(() => {
     try {
       const bytes = atob(canvas.toDataURL('image/jpeg', 0.86).split(',')[1]);
       ok(new Blob([Uint8Array.from(bytes, c => c.charCodeAt(0))], { type: 'image/jpeg' }));
     } catch (e) { no(e); }
-  }, 2000);
+  }, 400);
   canvas.toBlob(b => { clearTimeout(late); b ? ok(b) : no(new Error('empty')); }, 'image/jpeg', 0.86);
 });
 export const toJpeg = async canvas => (await toBlob(canvas)).arrayBuffer();
