@@ -4,7 +4,7 @@ const HOUR = 60 * 60 * 1000, DAY = 24 * HOUR;
 export const WINDOW_HOURS = 16;
 
 export function newState(home = 'GB') {
-  return { version: 2, home, current: null, trips: [], covers: {}, visited: [], locationOn: false };
+  return { version: 2, home, current: null, trips: [], covers: {}, visited: [], cities: {}, locationOn: false };
 }
 
 // Trips and daily photo windows
@@ -144,15 +144,21 @@ export function readBorders(data) {
   const rings = [];
   for (const [code, list] of Object.entries(data)) {
     for (const flat of list) {
-      const pts = []; let x = 0, y = 0;
+      const pts = []; let x = 0, y = 0, turn = 0;
       let w = Infinity, e = -Infinity, s = Infinity, n = -Infinity;
       for (let i = 0; i < flat.length; i += 2) {
         x += flat[i]; y += flat[i + 1];
-        pts.push([x / 100, y / 100]);
-        w = Math.min(w, x / 100); e = Math.max(e, x / 100);
+        // Russia and Fiji cross the 180° line. Carry on past 180 there, or the shape would stretch right round the world.
+        if (i && code !== 'AQ' && Math.abs(flat[i]) > 18000) turn -= Math.sign(flat[i]) * 360;
+        const lon = x / 100 + turn;
+        pts.push([lon, y / 100]);
+        w = Math.min(w, lon); e = Math.max(e, lon);
         s = Math.min(s, y / 100); n = Math.max(n, y / 100);
       }
       rings.push({ code, pts, w, e, s, n });
+      // The part past 180 also belongs on the other side of the map.
+      const over = code === 'AQ' ? 0 : e > 180.01 ? -360 : w < -180.01 ? 360 : 0;
+      if (over) rings.push({ code, pts: pts.map(([a, b]) => [a + over, b]), w: w + over, e: e + over, s, n });
     }
   }
   return rings;
@@ -199,4 +205,38 @@ export function countryAt(rings, lat, lon) {
     if (km < best) { best = km; code = r.code; }
   }
   return code;
+}
+
+// Cities. `state.cities` holds 1 for a city you've explored and 0 for one you unticked by hand, such as { ES: { Madrid: 1 } }.
+
+export function kmBetween(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180, a = Math.sin((lat2 - lat1) * r / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(a));
+}
+
+/** The nearest listed city within 20 km, by name, or null. `list` is one country's part of cities.json. */
+export function cityAt(list, lat, lon) {
+  let best = 20, name = null;
+  for (const [n, a, b] of list ?? []) {
+    const km = kmBetween(lat, lon, a, b);
+    if (km < best) { best = km; name = n; }
+  }
+  return name;
+}
+
+export function setCity(state, code, name, on) {
+  state.cities ??= {};
+  (state.cities[code] ??= {})[name] = on ? 1 : 0;
+}
+
+/** Ticks a city because you're there, unless you've already unticked it yourself. Returns true if that's new. */
+export function reachCity(state, code, name) {
+  if (state.cities?.[code]?.[name] !== undefined) return false;
+  setCity(state, code, name, true);
+  return true;
+}
+
+export function cityProgress(state, code, list) {
+  const mine = state.cities?.[code] ?? {}, have = (list ?? []).filter(c => mine[c[0]]).length, total = list?.length ?? 0;
+  return { have, total, percent: total ? Math.round(have / total * 100) : 0 };
 }

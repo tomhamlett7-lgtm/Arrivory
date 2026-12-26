@@ -20,6 +20,7 @@ export async function openStore() {
     data.state = upgrade(state, photos);
     if (state || photos.length) await write(store => photos.forEach(p => store.put(p)));
   } else data.state = state;
+  data.state.cities ??= {}; // Not there in data saved before cities were added.
 }
 
 /** One all-or-nothing save of the trips, plus any photo changes. Rejects if the browser couldn't do it. */

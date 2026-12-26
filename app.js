@@ -1,4 +1,4 @@
-import { WINDOW_HOURS, activeTrip, arrive, startDemo, skipAhead, windowAt, photoOnDay, timeLeft, yearsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt } from './logic.js';
+import { WINDOW_HOURS, activeTrip, arrive, startDemo, skipAhead, windowAt, photoOnDay, timeLeft, yearsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, cityAt, setCity, reachCity, cityProgress } from './logic.js';
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, toBlob, toJpeg, shrink } from './store.js';
 import { drawScene, FORMATS, drawScore as paintScore } from './pictures.js';
 import { drawMap } from './map.js';
@@ -37,6 +37,10 @@ async function removeDemo(samples = false, keep = null) {
   if (await save(store => old.forEach(p => store.delete(p.id)), "The demo photos couldn't be deleted. Try again.")) {
     data.photos = data.photos.filter(p => !gone.has(p.tripId));
     old.forEach(forgetUrls);
+    // City ticks made in a demo go too, unless you've really been to that country.
+    const real = completion(s).visited;
+    for (const code of new Set(before.filter(t => gone.has(t.id)).map(t => t.code))) if (!real.has(code)) delete s.cities[code];
+    await save();
   } else s.trips = before;
 }
 
@@ -53,6 +57,14 @@ const borders = () => bordersReady ||= fetch('borders.json')
   .then(readBorders)
   .catch(e => { bordersReady = null; throw e; });
 
+// Every country's main cities. Empty until the file has loaded, and the app works without it.
+let cities = {}, citiesReady = null;
+const loadCities = () => citiesReady ||= fetch('cities.json')
+  .then(r => { if (!r.ok) throw new Error('missing'); return r.json(); })
+  .then(list => { cities = list; })
+  .catch(() => { citiesReady = null; });
+const progress = code => cityProgress(data.state, code, cities[code]);
+
 function checkCountry() {
   if (checking) return;
   if (!navigator.geolocation) { where = "This browser can't share its location."; return renderToday(); }
@@ -64,8 +76,12 @@ function checkCountry() {
       if (!code) return done("You don't seem to be in a country right now.");
       arrive(data.state, code, Date.now(), newId());
       data.state.locationOn = true;
+      await loadCities();
+      // A rough position could be anywhere in the area, so it doesn't count.
+      const city = pos.coords.accuracy <= 10000 ? cityAt(cities[code], pos.coords.latitude, pos.coords.longitude) : null;
+      const reached = city && reachCity(data.state, code, city);
       await save();
-      done(`You're in ${countryName(code)}`);
+      done(`You're in ${city ? city + ', ' : ''}${countryName(code)}${reached ? '. City ticked off.' : ''}`);
     } catch { done("Couldn't load the country map. Check your connection."); }
   }, async err => {
     if (err.code === 1) {
@@ -131,6 +147,7 @@ function renderToday() {
   $('today').innerHTML = `${top}<div class="card now"><div><h2>${flag(trip.code)} ${esc(countryName(trip.code))}</h2><p class="dim">Day ${w.day}${trip.demo ? ', demo trip' : ''}</p></div>${middle}</div>
     ${w.day > 1 ? `<div class="card"><h2>This trip</h2><div class="days" id="days">${days}</div></div>` : ''}
     <ul class="list"><li><button class="row" data-do="landing"><span>Landed</span><span class="end chev">${shortDate(trip.landedAt)}, ${clock(trip.landedAt)}</span></button></li>
+    ${cities[trip.code] ? `<li><button class="row" data-do="cities"><span>Cities explored</span><span class="end chev">${progress(trip.code).have} of ${progress(trip.code).total}</span></button></li>` : ''}
     ${trip.demo ? '<li><button class="row tint" data-do="skip">Skip ahead 8 hours</button></li><li><button class="row red" data-do="end">End demo and delete its photos</button></li>'
       : mine ? '' : '<li><button class="row red" data-do="passing">Just passing through</button></li>'}</ul>
     ${trip.demo ? '' : place}`;
@@ -147,6 +164,7 @@ $('today').addEventListener('click', async e => {
   if (act === 'score') openPlaces();
   if (act === 'demo') { await beginDemo('ES'); render(); }
   if (act === 'landing') openLanding(trip);
+  if (act === 'cities') openStamp(trip.code);
   if (act === 'skip') {
     const mine = data.photos.filter(p => p.tripId === trip.id);
     skipAhead(trip, mine, 8);
@@ -397,12 +415,18 @@ function renderWorld() {
     <div class="switch" role="group" aria-label="View"><button data-library="map" aria-pressed="${library === 'map'}">Map</button><button data-library="stamps" aria-pressed="${library === 'stamps'}">Stamps</button></div>`;
   const add = '<button class="big" id="open-score">Share my score</button><button class="big soft" id="add-places">Add countries you\'ve visited</button>';
   if (library === 'stamps') { $('world').innerHTML = top + stampLibrary(c, first) + add; return; }
+  const explored = [...c.visited].reduce((n, code) => n + progress(code).have, 0);
   const list = [...c.visited].sort((a, b) => (b === data.state.home) - (a === data.state.home) || (first[b] ?? 0) - (first[a] ?? 0) || countryName(a).localeCompare(countryName(b)));
   $('world').innerHTML = `${top}
     <div class="card"><div class="score"><b>${c.percent.toFixed(c.percent > 0 && c.percent < 10 ? 1 : 0)}%</b><span class="dim">${c.have} of ${c.total} countries</span></div><canvas id="map" role="img" aria-label="World map with the countries you've visited filled in"></canvas></div>
     ${add}
     <h3>Continents</h3><ul class="list">${c.continents.map(k => `<li><div class="bar-row"><div><span>${k.name}</span><span class="dim">${k.have} of ${k.total}</span></div><div class="meter"><i style="width:${k.have / k.total * 100}%"></i></div></div></li>`).join('')}</ul>
-    <h3>Your countries</h3><ul class="list">${list.map(code => `<li><div class="row"><span>${flag(code)} ${esc(countryName(code))}</span><span class="end">${code === data.state.home ? 'Home' : first[code] ? show(first[code], { month: 'short', year: 'numeric' }) : 'Added'}</span></div></li>`).join('')}</ul>
+    <div class="head"><h3>Your countries</h3>${explored ? `<span class="dim">${plural(explored, 'city', 'cities')} explored</span>` : ''}</div>
+    <ul class="list">${list.map(code => {
+      const p = progress(code);
+      return `<li><button class="row" data-stamp="${code}"><span>${flag(code)} ${esc(countryName(code))}<small>${code === data.state.home ? 'Home' : first[code] ? show(first[code], { month: 'short', year: 'numeric' }) : 'Added'}${p.total ? `, ${p.have} of ${plural(p.total, 'city', 'cities')}` : ''}</small></span><span class="end chev">${p.total ? `${p.percent}%` : ''}</span></button></li>`;
+    }).join('')}</ul>
+    <p class="note">Tap a country to tick off its cities. They don't change your world score.</p>
     <p class="note">The 195 are the members of the United Nations, plus Vatican City and Palestine.${c.territories.length ? ` ${c.territories.map(countryName).map(esc).join(', ')} ${c.territories.length === 1 ? "isn't" : "aren't"} on that list, so ${c.territories.length === 1 ? "it's" : "they're"} shown but not counted.` : ''}${data.state.trips.some(t => t.demo) ? ' Demo trips are included until you remove them.' : ''}</p>`;
   paintMap();
 }
@@ -412,7 +436,7 @@ function stampLibrary(c, first) {
   const group = (name, codes) => {
     const got = codes.filter(x => c.visited.has(x)).sort((a, b) => (first[a] ?? 0) - (first[b] ?? 0)), missing = codes.filter(x => !c.visited.has(x)).sort((a, b) => countryName(a).localeCompare(countryName(b), 'en-GB'));
     return { got: got.length, html: `<div class="card"><div class="head"><h2>${name}</h2><span class="dim">${missing.length ? `${got.length} of ${codes.length}` : 'Complete'}</span></div>
-      ${got.length ? `<div class="stamps">${got.map(x => `<button data-stamp="${x}" aria-label="${esc(countryName(x))} stamp">${stamp(x, countryName(x), stampNote(x, first))}</button>`).join('')}</div>` : '<p class="dim">No stamps yet.</p>'}
+      ${got.length ? `<div class="stamps">${got.map(x => `<button data-stamp="${x}" aria-label="${esc(countryName(x))} stamp${cities[x] ? `, ${progress(x).percent}% of cities explored` : ''}">${stamp(x, countryName(x), stampNote(x, first))}${cityMeter(x)}</button>`).join('')}</div>` : '<p class="dim">No stamps yet.</p>'}
       ${missing.length ? `<details data-group="${name}" ${openGroups.has(name) ? 'open' : ''}><summary>${missing.length} still to collect</summary><div class="stamps small">${missing.map(x => `<div role="img" aria-label="${esc(countryName(x))}, not collected">${stamp(x, countryName(x))}</div>`).join('')}</div></details>` : ''}</div>` };
   };
   const groups = Object.entries(CONTINENTS).map(([name, codes]) => group(name, codes)).sort((a, b) => (b.got > 0) - (a.got > 0));
@@ -420,18 +444,48 @@ function stampLibrary(c, first) {
     ${groups.map(g => g.html).join('')}${c.territories.length ? group('Bonus stamps', c.territories).html.replace('Complete', 'Not part of the 195') : ''}`;
 }
 
+const cityMeter = code => { const p = progress(code); return p.total ? `<div class="meter"><i class="${p.percent === 100 ? 'full' : ''}" style="width:${p.percent}%"></i></div>` : ''; };
+
 const openGroups = new Set();
 $('world').addEventListener('toggle', e => { const name = e.target.dataset.group; if (name) e.target.open ? openGroups.add(name) : openGroups.delete(name); }, true);
 
+function cityCard(code) {
+  const p = progress(code), mine = data.state.cities[code] ?? {};
+  if (!p.total) return '';
+  return `<div class="card cities"><div class="score" role="status"><b>${p.percent}%</b><span class="dim">${p.percent === 100 ? 'Every city explored' : `${p.have} of ${plural(p.total, 'city', 'cities')} explored`}</span>${cityMeter(code)}</div>
+    <div class="chips">${cities[code].map(([name]) => `<button class="chip" data-city="${esc(name)}" aria-pressed="${!!mine[name]}">${esc(name)}</button>`).join('')}</div>
+    <p class="dim">Tap each place you've explored.${data.state.locationOn ? ' Open the app while you\'re in one and it\'s ticked for you.' : ''}</p></div>`;
+}
+
+let stampOpen = null;
+$('stamp').addEventListener('click', async e => {
+  const b = e.target.closest('[data-city]'), code = stampOpen;
+  if (!b) return;
+  setCity(data.state, code, b.dataset.city, b.getAttribute('aria-pressed') !== 'true');
+  $('stamp').querySelector('.cities').outerHTML = cityCard(code);
+  [...$('stamp').querySelectorAll('[data-city]')].find(x => x.dataset.city === b.dataset.city).focus({ preventScroll: true });
+  await save();
+});
+// Redraws what's behind the sheet, and puts you back where you were.
+$('stamp').addEventListener('close', () => {
+  const y = scrollY, from = stampOpen;
+  render();
+  scrollTo(0, y);
+  document.querySelector(`#${tab()} [data-stamp="${from}"], #${tab()} [data-do=cities]`)?.focus({ preventScroll: true });
+});
+
 function openStamp(code) {
+  stampOpen = code;
   const first = firstLandings(), trips = data.state.trips.filter(t => t.code === code), mine = data.photos.filter(p => p.code === code).sort((a, b) => a.at - b.at);
   $('stamp').innerHTML = `<header><span></span><h2>${flag(code)} ${esc(countryName(code))}</h2><button data-close class="strong">Done</button></header>
     <div class="card one">${stamp(code, countryName(code), stampNote(code, first))}</div>
+    ${cityCard(code)}
     <ul class="list"><li><div class="row"><span>${code === data.state.home ? 'Home country' : first[code] ? 'First landed' : 'Added by you'}</span><span class="end">${first[code] ? longDate(first[code]) : ''}</span></div></li>
       ${trips.length ? `<li><div class="row"><span>Trips</span><span class="end">${trips.length}</span></div></li>` : ''}</ul>
     ${trips.length && trips.every(t => t.demo) ? '<p class="note">From a demo, so it goes when you remove the demo.</p>' : ''}
     ${mine.length ? `<div class="grid">${mine.map(p => `<div class="tile"><img src="${photoUrl(p)}" alt="${esc(p.caption || longDate(p.at))}"><span>${shortDate(p.at)}</span></div>`).join('')}</div>` : ''}`;
   $('stamp').showModal();
+  $('stamp').scrollTop = 0;
 }
 
 async function paintMap() {
@@ -597,6 +651,7 @@ if (data.state.trips.some(t => t.demo && t.endedAt && !t.id.startsWith('sample-'
 $('home-country').value = data.state.home;
 $('destination').value = 'JP';
 render();
+loadCities().then(() => { if (tab() === 'world' || tab() === 'today' && activeTrip(data.state)) render(); });
 readChallenge();
 if (data.state.locationOn) checkCountry();
 setInterval(() => { if (!document.hidden && tab() === 'today' && activeTrip(data.state) && !document.querySelector('dialog[open]')) renderToday(); }, 30000);

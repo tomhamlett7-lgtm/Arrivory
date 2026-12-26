@@ -1,0 +1,113 @@
+# Hand-picked places for the countries people visit most, and for small ones the population data misses.
+# One country a line. "Shown name=Name in GeoNames" where they differ, "Name@lat,lon" where GeoNames has no match.
+GB: London, Edinburgh, Manchester, Liverpool, Birmingham, Bristol, Glasgow, Cardiff, Belfast, York, Bath, Brighton, Leeds, Newcastle=Newcastle upon Tyne, Oxford
+IE: Dublin, Cork, Galway@53.272,-9.049, Limerick@52.665,-8.624, Killarney@52.059,-9.507, Kilkenny, Waterford, Sligo
+FR: Paris, Nice, Lyon, Marseille, Bordeaux, Toulouse, Strasbourg, Lille, Nantes, Montpellier, Avignon, Cannes, Annecy, Biarritz, Reims
+ES: Madrid, Barcelona, Seville=Sevilla, Valencia, Málaga, Granada, Bilbao, Palma, Alicante, Córdoba, San Sebastián@43.318,-1.981, Ibiza, Las Palmas=Las Palmas de Gran Canaria, Tenerife (Santa Cruz)=Santa Cruz de Tenerife, Toledo
+IT: Rome, Milan, Venice, Florence, Naples, Turin, Bologna, Verona, Pisa, Palermo, Bari, Genoa, Siena, Catania, Como
+PT: Lisbon, Porto, Faro, Albufeira, Lagos, Funchal, Sintra, Coimbra, Braga, Évora, Cascais, Ponta Delgada
+GR: Athens, Thessaloniki=Thessaloníki, Heraklion=Irákleion, Chania=Chaniá, Rhodes=Ródos, Corfu@39.624,19.922, Santorini (Fira)=Firá, Mykonos=Mýkonos, Kos, Zakynthos=Zákynthos, Nafplio=Náfplio, Kalamata=Kalamáta
+TR: Istanbul, Ankara, İzmir, Antalya, Bodrum, Marmaris, Fethiye, Göreme, Bursa, Trabzon, Konya, Alanya
+NL: Amsterdam, Rotterdam, The Hague, Utrecht, Eindhoven, Haarlem, Leiden, Delft, Groningen, Maastricht
+BE: Brussels, Bruges=Brugge, Ghent=Gent, Antwerp=Antwerpen, Leuven, Liège, Ostend@51.230,2.920, Ypres=Ieper, Namur, Mechelen
+DE: Berlin, Munich, Hamburg, Cologne=Köln, Frankfurt=Frankfurt am Main, Düsseldorf, Stuttgart, Dresden, Leipzig, Nuremberg=Nürnberg, Heidelberg, Bremen, Hanover=Hannover, Dortmund, Freiburg
+CH: Zurich=Zürich, Geneva=Genève, Bern, Basel, Lucerne=Luzern, Lausanne, Interlaken, Zermatt, Lugano, Montreux
+AT: Vienna, Salzburg, Innsbruck, Graz, Linz, Hallstatt@47.562,13.649, Kitzbühel, Klagenfurt=Klagenfurt am Wörthersee, Bregenz, Villach
+PL: Warsaw, Kraków, Gdańsk, Wrocław, Poznań, Łódź, Zakopane, Toruń, Lublin, Katowice
+CZ: Prague, Brno, Český Krumlov, Karlovy Vary, Plzeň=Pilsen, Olomouc, Ostrava, Kutná Hora, České Budějovice, Liberec
+HR: Zagreb, Split, Dubrovnik, Zadar, Pula, Hvar, Rovinj, Šibenik, Rijeka, Makarska
+CY: Nicosia, Paphos, Limassol, Larnaca, Ayia Napa, Protaras, Kyrenia, Famagusta
+MT: Valletta, Sliema, St Julian's@35.918,14.489, Mdina=Imdina, Victoria, Mellieħa, Marsaxlokk, St Paul's Bay=San Pawl il-Baħar
+DK: Copenhagen, Aarhus=Århus, Odense, Aalborg, Billund, Roskilde, Helsingør, Esbjerg
+SE: Stockholm, Gothenburg=Göteborg, Malmö, Uppsala, Kiruna, Lund, Visby, Umeå, Linköping, Helsingborg
+NO: Oslo, Bergen, Tromsø, Stavanger, Trondheim, Ålesund, Bodø, Lillehammer, Kristiansand, Flåm@60.863,7.114
+FI: Helsinki, Rovaniemi, Tampere, Turku, Oulu, Porvoo, Jyväskylä, Kuopio, Savonlinna, Lahti
+IS: Reykjavík, Akureyri, Keflavík, Selfoss, Höfn, Vík@63.419,-19.006, Húsavík, Ísafjörður, Egilsstaðir
+HU: Budapest, Debrecen, Eger, Pécs, Szeged, Győr, Szentendre, Siófok
+RO: Bucharest, Brașov=Braşov, Cluj-Napoca, Sibiu, Sighișoara=Sighişoara, Timișoara=Timişoara, Constanța=Constanţa, Iași=Iaşi
+BG: Sofia, Plovdiv, Varna, Burgas, Bansko, Sunny Beach@42.695,27.711, Veliko Tarnovo=Veliko Tŭrnovo, Nesebar
+ME: Podgorica, Kotor, Budva, Tivat, Herceg Novi=Herceg-Novi, Bar, Ulcinj, Cetinje
+SI: Ljubljana, Bled, Piran, Maribor, Koper, Celje, Ptuj, Bohinj@46.279,13.886
+AL: Tirana, Sarandë, Vlorë, Durrës, Shkodër, Berat, Gjirokastër, Korçë, Himarë
+MK: Skopje, Ohrid, Bitola, Tetovo, Kumanovo, Prilep
+LU: Luxembourg, Vianden, Echternach, Esch-sur-Alzette, Clervaux
+EE: Tallinn, Tartu, Pärnu, Narva, Haapsalu, Kuressaare
+LV: Riga, Jūrmala, Sigulda, Liepāja, Daugavpils, Ventspils, Cēsis
+LT: Vilnius, Kaunas, Klaipėda, Trakai, Palanga, Šiauliai
+AD: Andorra la Vella, Soldeu@42.577,1.667, Encamp, Ordino, La Massana=la Massana
+LI: Vaduz, Schaan, Balzers
+US: New York=New York City, Los Angeles, Chicago, San Francisco, Las Vegas, Miami, Washington D.C.@38.895,-77.037, Boston, Orlando, New Orleans, Seattle, San Diego, Nashville, Austin, Honolulu, Philadelphia, Denver, Atlanta, Houston, Dallas
+CA: Toronto, Vancouver, Montréal, Québec City=Québec, Ottawa, Calgary, Banff, Whistler, Victoria, Halifax, Edmonton, Winnipeg
+MX: Mexico City, Cancún, Playa del Carmen, Tulum, Guadalajara, Oaxaca, Puerto Vallarta, Mérida, Cabo San Lucas, Monterrey, Puebla, San Miguel de Allende
+CU: Havana, Varadero, Trinidad, Santiago de Cuba, Cienfuegos, Viñales, Santa Clara, Camagüey
+DO: Santo Domingo, Punta Cana, Puerto Plata, Santiago de los Caballeros, La Romana, Sosúa, Las Terrenas
+JM: Kingston, Montego Bay, Negril, Ocho Rios, Port Antonio, Mandeville
+BB: Bridgetown, Holetown, Speightstown, Oistins, Bathsheba
+BS: Nassau, Freeport, George Town, Alice Town
+TT: Port of Spain=Port-of-Spain, San Fernando, Chaguanas, Arima, Scarborough
+LC: Castries, Soufrière, Vieux Fort, Gros Islet
+AG: St John's=Saint John’s, English Harbour@17.008,-61.764, Codrington
+AE: Dubai, Abu Dhabi, Sharjah, Al Ain=Al Ain City, Ras Al Khaimah=Ras Al Khaimah City, Fujairah=Al Fujairah City, Ajman=Ajman City, Hatta@24.797,56.118
+QA: Doha, Al Wakrah, Al Khor=Al Khawr, Lusail@25.420,51.490, Dukhan=Dukhān
+BH: Manama, Muharraq=Al Muharraq, Riffa=Ar Rifā‘, Isa Town=Madīnat ‘Īsá
+EG: Cairo, Giza, Alexandria, Luxor, Aswan, Sharm el-Sheikh, Hurghada, Dahab, Marsa Alam, Siwa@29.203,25.520, Port Said, Suez
+MA: Marrakesh, Casablanca, Fez@34.033,-5.000, Rabat, Agadir, Tangier, Essaouira, Chefchaouen=Chefchaouene, Meknes=Meknès, Ouarzazate=Ouarzazat, Tétouan, Merzouga@31.099,-4.011
+TN: Tunis, Sousse, Hammamet, Monastir, Djerba (Houmt Souk)=Houmt El Souk, Kairouan, Sfax, Mahdia, Tozeur
+ZA: Cape Town, Johannesburg, Durban, Pretoria, Port Elizabeth, Stellenbosch, Knysna, Bloemfontein, Hermanus, Nelspruit
+KE: Nairobi, Mombasa, Nakuru, Kisumu, Malindi, Lamu, Naivasha, Nanyuki, Diani Beach@-4.317,39.567
+TZ: Dar es Salaam, Zanzibar, Arusha, Dodoma, Moshi, Mwanza, Nungwi, Tanga
+MU: Port Louis, Grand Baie, Flic en Flac, Curepipe, Mahébourg, Le Morne@-20.450,57.317
+SC: Victoria, Beau Vallon@-4.620,55.427, La Passe (La Digue)@-4.349,55.828, Praslin@-4.320,55.740
+CV: Praia, Santa Maria, Mindelo, Espargos, Sal Rei, Assomada
+GM: Banjul, Serekunda, Bakau, Brikama, Kololi@13.442,-16.724
+TH: Bangkok, Phuket, Chiang Mai, Pattaya, Krabi, Ayutthaya=Phra Nakhon Si Ayutthaya, Koh Samui=Ko Samui, Chiang Rai, Hua Hin, Pai@19.359,98.440, Kanchanaburi, Koh Phi Phi@7.740,98.773, Koh Tao@10.096,99.840, Koh Pha Ngan=Ko Pha Ngan
+VN: Hanoi, Ho Chi Minh City, Da Nang, Hoi An=Hội An, Huế, Nha Trang, Hạ Long, Da Lat@11.940,108.442, Sa Pa=Sa Pá, Ninh Bình, Phú Quốc@10.217,103.960, Cần Thơ
+KH: Phnom Penh, Siem Reap, Sihanoukville, Battambang, Kampot, Kep@10.483,104.317
+LA: Vientiane, Luang Prabang, Vang Vieng=Vangviang, Pakse, Savannakhet, Thakhek=Thakhèk
+ID: Jakarta, Denpasar, Ubud, Yogyakarta, Kuta, Bandung, Surabaya, Labuan Bajo, Medan, Gili Trawangan@-8.350,116.038, Mataram, Makassar
+MY: Kuala Lumpur, George Town (Penang)=George Town, Langkawi (Kuah)=Kuah, Malacca, Kota Kinabalu, Johor Bahru, Ipoh, Kuching, Cameron Highlands (Tanah Rata)=Tanah Rata, Sandakan
+SG: Singapore
+PH: Manila, Cebu City, Boracay@11.967,121.925, El Nido, Puerto Princesa, Davao, Baguio, Coron, Tagbilaran=Tagbilaran City, General Luna (Siargao)@9.784,126.160
+JP: Tokyo, Kyoto, Osaka=Ōsaka, Hiroshima, Nara=Nara-shi, Sapporo, Fukuoka, Yokohama, Nagoya, Kobe, Kanazawa, Hakone@35.232,139.107, Nikkō, Takayama, Naha
+KR: Seoul, Busan, Incheon, Jeju=Jeju City, Gyeongju@35.843,129.212, Daegu, Jeonju, Sokcho, Suwon, Gangneung
+CN: Beijing, Shanghai, Xi'an=Xi’an, Guangzhou, Shenzhen, Chengdu, Guilin, Hangzhou, Suzhou, Chongqing, Nanjing, Lhasa, Harbin, Kunming, Zhangjiajie@29.117,110.479
+TW: Taipei, Taichung, Kaohsiung, Tainan, Hualien=Hualien City, Jiufen@25.109,121.845, Keelung
+IN: Delhi, Mumbai, Agra, Jaipur, Udaipur, Varanasi, Goa (Panaji)=Panaji, Bengaluru, Kolkata, Chennai, Kochi=Cochin, Amritsar, Jodhpur, Rishikesh=Rishīkesh, Hyderabad
+LK: Colombo, Kandy, Galle, Ella@6.867,81.047, Negombo, Sigiriya, Nuwara Eliya, Mirissa@5.948,80.458, Trincomalee, Jaffna
+MV: Malé, Maafushi@3.941,73.489, Hulhumalé@4.212,73.540, Addu City (Hithadhoo)=Hithadhoo
+NP: Kathmandu, Pokhara, Bhaktapur, Patan, Lumbini@27.469,83.276, Namche Bazaar@27.805,86.714, Biratnagar, Birgunj=Birgañj
+JO: Amman, Petra (Wadi Musa)@30.322,35.479, Aqaba, Jerash@32.281,35.899, Madaba, Irbid
+IL: Jerusalem, Tel Aviv, Haifa, Eilat, Nazareth, Acre, Tiberias
+PS: Bethlehem, Ramallah, Jericho, Hebron, Nablus, Gaza
+GE: Tbilisi, Batumi, Kutaisi, Mtskheta, Gori, Sighnaghi
+AU: Sydney, Melbourne, Brisbane, Perth, Adelaide, Canberra, Gold Coast, Cairns, Hobart, Darwin, Byron Bay, Alice Springs, Airlie Beach, Noosa Heads, Broome
+NZ: Auckland, Wellington, Queenstown, Christchurch, Rotorua, Dunedin, Taupō=Taupo, Wānaka=Wanaka, Nelson, Napier, Hamilton
+FJ: Suva, Nadi, Lautoka, Sigatoka@-18.141,177.507, Savusavu@-16.780,179.340
+BR: Rio de Janeiro, São Paulo, Salvador, Brasília, Foz do Iguaçu, Florianópolis, Recife, Manaus, Fortaleza, Paraty, Belo Horizonte, Porto Alegre
+AR: Buenos Aires, Mendoza, San Carlos de Bariloche, Ushuaia, El Calafate, Córdoba, Salta, Puerto Iguazú, Rosario, Mar del Plata
+PE: Lima, Cusco, Arequipa, Aguas Calientes (Machu Picchu)@-13.155,-72.525, Puno, Iquitos, Trujillo, Huaraz, Ica, Paracas@-13.834,-76.250
+CO: Bogotá, Medellín, Cartagena, Cali, Santa Marta, Salento, Barranquilla, San Andrés
+CL: Santiago, Valparaíso, San Pedro de Atacama, Puerto Natales, Punta Arenas, Pucón, Viña del Mar, La Serena, Puerto Varas, Hanga Roa
+CR: San José, La Fortuna, Liberia, Jacó, Tamarindo@10.299,-85.840, Quepos, Puerto Viejo@9.655,-82.754, Monteverde@10.316,-84.825
+VA: Vatican City
+MC: Monaco
+SM: San Marino, Borgo Maggiore, Serravalle
+NR: Yaren
+JE: St Helier=Saint Helier, St Aubin@49.187,-2.169, Gorey@49.199,-2.021
+GG: St Peter Port=Saint Peter Port, St Anne (Alderney)@49.714,-2.205, Sark@49.433,-2.361
+IM: Douglas, Peel, Ramsey, Castletown, Port Erin
+GI: Gibraltar
+XK: Pristina, Prizren, Peja@42.660,20.291, Mitrovica=Mitrovicë, Gjakova=Gjakovë
+SX: Philipsburg
+MF: Marigot
+BQ: Kralendijk
+AW: Oranjestad, San Nicolas@12.436,-69.910, Noord@12.565,-70.033
+CW: Willemstad
+VG: Road Town
+AI: The Valley
+MS: Brades
+NU: Alofi
+SH: Jamestown
+PN: Adamstown
+FO: Tórshavn, Klaksvík, Tvøroyri, Gjógv@62.325,-6.941
+GL: Nuuk, Ilulissat, Sisimiut, Kangerlussuaq@67.009,-50.689, Qaqortoq

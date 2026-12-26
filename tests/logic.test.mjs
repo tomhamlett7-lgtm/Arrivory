@@ -114,3 +114,39 @@ test('time left and flags', () => {
   assert.equal(L.timeLeft(59000), '1m');
   assert.equal(L.flag('ES'), '🇪🇸');
 });
+
+const cities = JSON.parse(readFileSync(new URL('../cities.json', import.meta.url)));
+
+test('Russia and Fiji crossing the 180 line do not swallow other countries', () => {
+  for (const [lat, lon, code] of [[65.68, -18.09, 'IS'], [66.5, 25.72, 'FI'], [67.28, 14.41, 'NO'], [-16.5, -68.15, 'BO'], [66.2, -175, 'RU'], [68, 178, 'RU'], [55.75, 37.6, 'RU'], [-16.8, 179.9, 'FJ'], [-18.14, 178.44, 'FJ']]) {
+    assert.equal(L.countryAt(rings, lat, lon), code, `${lat},${lon}`);
+  }
+});
+
+test('every country has a list of cities, with no name twice', () => {
+  for (const code of Object.values(L.CONTINENTS).flat()) assert.ok(cities[code]?.length, code);
+  for (const code in cities) assert.equal(new Set(cities[code].map(c => c[0])).size, cities[code].length, code);
+});
+
+test('cities are found by position and counted per country', () => {
+  const s = L.newState('GB');
+  assert.equal(L.cityAt(cities.GB, 53.36, -2.27), 'Manchester'); // the airport
+  assert.equal(L.cityAt(cities.GB, 57.1, -4.7), null);
+  assert.equal(L.cityAt(undefined, 0, 0), null);
+  assert.equal(L.reachCity(s, 'GB', 'Manchester'), true);
+  assert.equal(L.reachCity(s, 'GB', 'Manchester'), false);
+  assert.deepEqual(L.cityProgress(s, 'GB', cities.GB), { have: 1, total: 15, percent: 7 });
+  L.setCity(s, 'GB', 'Manchester', false);
+  assert.equal(L.reachCity(s, 'GB', 'Manchester'), false, 'a city you untick stays unticked');
+  assert.equal(L.cityProgress(s, 'GB', cities.GB).have, 0);
+});
+
+test('cities work on data saved before they were added, and leave the world score alone', () => {
+  const s = L.newState('GB');
+  delete s.cities;
+  assert.equal(L.cityProgress(s, 'ES', cities.ES).have, 0);
+  const before = L.completion(s).percent;
+  L.reachCity(s, 'ES', 'Madrid');
+  assert.equal(L.cityProgress(s, 'ES', cities.ES).have, 1);
+  assert.equal(L.completion(s).percent, before);
+});
