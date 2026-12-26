@@ -103,8 +103,8 @@ function renderToday() {
     ${problem ? `<p class="problem" role="alert">${esc(problem)}</p>` : ''}`;
   const place = `<ul class="list"><li><button class="row" data-do="check" ${checking ? 'disabled' : ''}><span>${s.locationOn ? 'Check my country' : 'Turn on location'}<small role="status">${esc(where || (s.locationOn ? 'Checked each time you open the app' : 'So the app knows when you land'))}</small></span><span class="chev"></span></button></li></ul>`;
   if (!trip) {
-    $('today').innerHTML = `${top}<div class="card welcome">${view}<div><h2>Your next trip starts when you land</h2>
-      <p class="dim">Reach a new country and you'll have ${WINDOW_HOURS} hours to take a photo. The window opens again at the same time each day you're there.</p>
+    $('today').innerHTML = `${top}<div class="card welcome">${view}<div><h2>Welcome to Arrivory</h2>
+      <p class="dim">Your trip starts when you land in a new country. You'll have ${WINDOW_HOURS} hours to take a photo, and the window opens again at the same time each day you're there.</p>
       <button class="big" data-do="demo">Try a demo trip</button></div></div>${place}`;
     return;
   }
