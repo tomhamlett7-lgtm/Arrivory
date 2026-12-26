@@ -4,7 +4,7 @@ const HOUR = 60 * 60 * 1000, DAY = 24 * HOUR;
 export const WINDOW_HOURS = 16;
 
 export function newState(home = 'GB') {
-  return { version: 2, home, current: null, trips: [], covers: {}, visited: [], cities: {}, locationOn: false };
+  return { version: 2, home, current: null, trips: [], covers: {}, visited: [], regions: {}, locationOn: false };
 }
 
 // Trips and daily photo windows
@@ -113,6 +113,9 @@ export const CONTINENTS = {
 };
 for (const k in CONTINENTS) CONTINENTS[k] = CONTINENTS[k].split(' ');
 
+// Places people collect that aren't counted in the 195.
+export const TERRITORIES = 'AW AI AX BM BQ CK CW KY FK FO GG GI GP GL GF GU HK IM JE XK MO MF MP MS MQ YT NC NU PN PR PF RE SH SX TC TW VG VI'.split(' ');
+
 export function completion(state) {
   const visited = new Set([state.home, ...state.visited, ...state.trips.map(t => t.code)]);
   const continents = Object.entries(CONTINENTS).map(([name, codes]) =>
@@ -139,8 +142,8 @@ export const flag = code => String.fromCodePoint(...[...code].map(c => 127397 + 
 
 // Finding the country. This happens on the device, so your location is never sent anywhere.
 
-/** Unpacks borders.json into rings of points with a bounding box each. */
-export function readBorders(data) {
+/** Unpacks borders.json into rings of points with a bounding box each. `per` is how many steps make a degree. */
+export function readBorders(data, per = 100) {
   const rings = [];
   for (const [code, list] of Object.entries(data)) {
     for (const flat of list) {
@@ -149,11 +152,11 @@ export function readBorders(data) {
       for (let i = 0; i < flat.length; i += 2) {
         x += flat[i]; y += flat[i + 1];
         // Russia and Fiji cross the 180° line. Carry on past 180 there, or the shape would stretch right round the world.
-        if (i && code !== 'AQ' && Math.abs(flat[i]) > 18000) turn -= Math.sign(flat[i]) * 360;
-        const lon = x / 100 + turn;
-        pts.push([lon, y / 100]);
+        if (i && code !== 'AQ' && Math.abs(flat[i]) > 180 * per) turn -= Math.sign(flat[i]) * 360;
+        const lon = x / per + turn, lat = y / per;
+        pts.push([lon, lat]);
         w = Math.min(w, lon); e = Math.max(e, lon);
-        s = Math.min(s, y / 100); n = Math.max(n, y / 100);
+        s = Math.min(s, lat); n = Math.max(n, lat);
       }
       rings.push({ code, pts, w, e, s, n });
       // The part past 180 also belongs on the other side of the map.
@@ -207,36 +210,28 @@ export function countryAt(rings, lat, lon) {
   return code;
 }
 
-// Cities. `state.cities` holds 1 for a city you've explored and 0 for one you unticked by hand, such as { ES: { Madrid: 1 } }.
+// Regions. `state.regions` holds 1 for one you've explored and 0 for one you unticked by hand, such as { ES: { Catalonia: 1 } }.
 
-export function kmBetween(lat1, lon1, lat2, lon2) {
-  const r = Math.PI / 180, a = Math.sin((lat2 - lat1) * r / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(a));
+export function setRegion(state, code, name, on) {
+  (state.regions[code] ??= {})[name] = on ? 1 : 0;
 }
 
-/** The nearest listed city within 20 km, by name, or null. `list` is one country's part of cities.json. */
-export function cityAt(list, lat, lon) {
-  let best = 20, name = null;
-  for (const [n, a, b] of list ?? []) {
-    const km = kmBetween(lat, lon, a, b);
-    if (km < best) { best = km; name = n; }
-  }
-  return name;
-}
-
-export function setCity(state, code, name, on) {
-  state.cities ??= {};
-  (state.cities[code] ??= {})[name] = on ? 1 : 0;
-}
-
-/** Ticks a city because you're there, unless you've already unticked it yourself. Returns true if that's new. */
-export function reachCity(state, code, name) {
-  if (state.cities?.[code]?.[name] !== undefined) return false;
-  setCity(state, code, name, true);
+/** Ticks a region because you're there, unless you've already unticked it yourself. Returns true if that's new. */
+export function reachRegion(state, code, name) {
+  if (state.regions[code]?.[name] !== undefined) return false;
+  setRegion(state, code, name, true);
   return true;
 }
 
-export function cityProgress(state, code, list) {
-  const mine = state.cities?.[code] ?? {}, have = (list ?? []).filter(c => mine[c[0]]).length, total = list?.length ?? 0;
+export function regionProgress(state, code, list) {
+  const mine = state.regions[code] ?? {}, have = (list ?? []).filter(n => mine[n]).length, total = list?.length ?? 0;
   return { have, total, percent: total ? Math.round(have / total * 100) : 0 };
+}
+
+/** Turns cities ticked in the version before regions into the regions they're in. `moves` is city-regions.json. */
+export function citiesToRegions(state, moves) {
+  for (const [code, ticks] of Object.entries(state.cities ?? {})) {
+    for (const name in ticks) if (ticks[name] && moves[code]?.[name]) reachRegion(state, code, moves[code][name]);
+  }
+  delete state.cities;
 }

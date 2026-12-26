@@ -1,6 +1,6 @@
 # Arrivory
 
-A travel photo diary web app. Landing in a new country starts a 16-hour window to take a photo, and the window opens again at the same time each day of the trip. At the end of the year you pick a photo for each country, choose a format and share it to Instagram. The World tab shows how much of the world you've visited, on a map and as a library of stamps. "Beat my score" makes a Story card from your country count, and links ending `#score` or `#beat-14` open the country picker for friends. Each country also has its own completion, based on the main cities you've explored there.
+A travel photo diary web app. Landing in a new country starts a 16-hour window to take a photo, and the window opens again at the same time each day of the trip. At the end of the year you pick a photo for each country, choose a format and share it to Instagram. The World tab shows how much of the world you've visited, on a map and as a library of stamps. "Beat my score" makes a Story card from your country count, and links ending `#score` or `#beat-14` open the country picker for friends. Each country also has its own completion and map, based on the regions you've explored there.
 
 ## See it live
 
@@ -32,6 +32,6 @@ Your location is checked on your device and never sent anywhere. Photos are save
 
 Run the tests with `npm test` (needs Node 22 or later).
 
-## City data
+## Region data
 
-`cities.json` lists the main places in each country. Positions come from [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and [Natural Earth](https://www.naturalearthdata.com) (public domain). To change which places count, edit `tools/city-picks.txt` and run `tools/build-cities.mjs`. Ticks are saved by name, so renaming a place loses them.
+`regions.json` lists the regions of each country and `regions/` holds their outlines, both made from [Natural Earth](https://www.naturalearthdata.com) data (public domain). To change how areas are grouped or named, edit `tools/region-groups.mjs` and run `tools/build-regions.mjs`. Ticks are saved by name, so renaming a region loses them. `city-regions.json` moves ticks over from the short-lived version that used cities.

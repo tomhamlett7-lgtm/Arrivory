@@ -20,7 +20,7 @@ export async function openStore() {
     data.state = upgrade(state, photos);
     if (state || photos.length) await write(store => photos.forEach(p => store.put(p)));
   } else data.state = state;
-  data.state.cities ??= {}; // Not there in data saved before cities were added.
+  data.state.regions ??= {}; // Not there in data saved before regions were added.
 }
 
 /** One all-or-nothing save of the trips, plus any photo changes. Rejects if the browser couldn't do it. */
@@ -56,7 +56,16 @@ export function loadImage(src) {
   });
 }
 
-export const toBlob = canvas => new Promise((ok, no) => canvas.toBlob(b => b ? ok(b) : no(new Error('empty')), 'image/jpeg', 0.86));
+/** Some browsers occasionally never answer toBlob, so after two seconds this makes the picture the slower way. */
+export const toBlob = canvas => new Promise((ok, no) => {
+  const late = setTimeout(() => {
+    try {
+      const bytes = atob(canvas.toDataURL('image/jpeg', 0.86).split(',')[1]);
+      ok(new Blob([Uint8Array.from(bytes, c => c.charCodeAt(0))], { type: 'image/jpeg' }));
+    } catch (e) { no(e); }
+  }, 2000);
+  canvas.toBlob(b => { clearTimeout(late); b ? ok(b) : no(new Error('empty')); }, 'image/jpeg', 0.86);
+});
 export const toJpeg = async canvas => (await toBlob(canvas)).arrayBuffer();
 
 /** Shrinks a photo to a sensible size. This also drops hidden details such as its GPS position. */

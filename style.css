@@ -111,14 +111,14 @@ summary{min-height:44px;display:flex;align-items:center;justify-content:space-be
 summary::-webkit-details-marker{display:none}
 summary::after{content:"";width:9px;height:9px;margin-right:4px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
 details[open] summary::after{transform:rotate(-135deg)}
-/* Cities */
-.cities{display:grid;gap:14px}
-.cities .score b{font-size:44px}
-.cities .chip{background:var(--fill)}.cities .chip[aria-pressed=true]{background:var(--button)}
+/* Regions */
+.regions{display:grid;gap:14px}
+.regions .score b{font-size:44px}
+.regions .chip{background:var(--fill)}.regions .chip[aria-pressed=true]{background:var(--button)}
 .stamps .meter{height:5px;width:58%;margin:2px auto 0}
 .meter .full{background:var(--green)}
 .row .end small{text-align:right}
-.note a{color:var(--tint)}
+.regions canvas{display:block;width:100%}
 /* Score */
 #places-list{display:grid;gap:12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}

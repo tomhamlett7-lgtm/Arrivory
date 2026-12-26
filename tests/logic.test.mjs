@@ -115,7 +115,9 @@ test('time left and flags', () => {
   assert.equal(L.flag('ES'), '🇪🇸');
 });
 
-const cities = JSON.parse(readFileSync(new URL('../cities.json', import.meta.url)));
+const load = path => JSON.parse(readFileSync(new URL('../' + path, import.meta.url)));
+const regions = load('regions.json');
+const regionAt = (code, lat, lon) => { const d = load(`regions/${code}.json`); return L.countryAt(L.readBorders(d.shapes, d.per), lat, lon); };
 
 test('Russia and Fiji crossing the 180 line do not swallow other countries', () => {
   for (const [lat, lon, code] of [[65.68, -18.09, 'IS'], [66.5, 25.72, 'FI'], [67.28, 14.41, 'NO'], [-16.5, -68.15, 'BO'], [66.2, -175, 'RU'], [68, 178, 'RU'], [55.75, 37.6, 'RU'], [-16.8, 179.9, 'FJ'], [-18.14, 178.44, 'FJ']]) {
@@ -123,30 +125,36 @@ test('Russia and Fiji crossing the 180 line do not swallow other countries', () 
   }
 });
 
-test('every country has a list of cities, with no name twice', () => {
-  for (const code of Object.values(L.CONTINENTS).flat()) assert.ok(cities[code]?.length, code);
-  for (const code in cities) assert.equal(new Set(cities[code].map(c => c[0])).size, cities[code].length, code);
+test('region names match their outlines, with none twice', () => {
+  for (const code in regions) {
+    assert.deepEqual(Object.keys(load(`regions/${code}.json`).shapes), regions[code], code);
+    assert.equal(new Set(regions[code]).size, regions[code].length, code);
+  }
 });
 
-test('cities are found by position and counted per country', () => {
-  const s = L.newState('GB');
-  assert.equal(L.cityAt(cities.GB, 53.36, -2.27), 'Manchester'); // the airport
-  assert.equal(L.cityAt(cities.GB, 57.1, -4.7), null);
-  assert.equal(L.cityAt(undefined, 0, 0), null);
-  assert.equal(L.reachCity(s, 'GB', 'Manchester'), true);
-  assert.equal(L.reachCity(s, 'GB', 'Manchester'), false);
-  assert.deepEqual(L.cityProgress(s, 'GB', cities.GB), { have: 1, total: 15, percent: 7 });
-  L.setCity(s, 'GB', 'Manchester', false);
-  assert.equal(L.reachCity(s, 'GB', 'Manchester'), false, 'a city you untick stays unticked');
-  assert.equal(L.cityProgress(s, 'GB', cities.GB).have, 0);
+test('positions land in the right region', () => {
+  for (const [code, lat, lon, name] of [['ES', 41.39, 2.17, 'Catalonia'], ['ES', 28.12, -15.43, 'Canary Islands'], ['GB', 53.48, -2.24, 'North West'], ['GB', 57.48, -4.22, 'Scotland'], ['GB', 51.48, -3.18, 'Wales'], ['MT', 35.9, 14.514, 'South and Valletta'], ['MT', 36.04, 14.24, 'Gozo and Comino'], ['US', 21.31, -157.86, 'Hawaii'], ['TH', 7.88, 98.39, 'Southern Thailand'], ['FJ', -17.8, 177.42, 'Western'], ['JP', 35.01, 135.77, 'Kansai'], ['PT', 32.65, -16.91, 'Madeira']]) {
+    assert.equal(regionAt(code, lat, lon), name, `${code} ${lat},${lon}`);
+  }
 });
 
-test('cities work on data saved before they were added, and leave the world score alone', () => {
-  const s = L.newState('GB');
-  delete s.cities;
-  assert.equal(L.cityProgress(s, 'ES', cities.ES).have, 0);
-  const before = L.completion(s).percent;
-  L.reachCity(s, 'ES', 'Madrid');
-  assert.equal(L.cityProgress(s, 'ES', cities.ES).have, 1);
+test('regions are ticked and counted per country, and leave the world score alone', () => {
+  const s = L.newState('GB'), before = L.completion(s).percent;
+  assert.equal(L.reachRegion(s, 'GB', 'Wales'), true);
+  assert.equal(L.reachRegion(s, 'GB', 'Wales'), false);
+  assert.deepEqual(L.regionProgress(s, 'GB', regions.GB), { have: 1, total: 12, percent: 8 });
+  L.setRegion(s, 'GB', 'Wales', false);
+  assert.equal(L.reachRegion(s, 'GB', 'Wales'), false, 'a region you untick stays unticked');
+  assert.equal(L.regionProgress(s, 'GB', regions.GB).have, 0);
+  assert.equal(L.regionProgress(s, 'VA', undefined).total, 0);
   assert.equal(L.completion(s).percent, before);
+});
+
+test('cities ticked before carry over to their region', () => {
+  const moves = load('city-regions.json');
+  for (const code in moves) for (const city in moves[code]) assert.ok(regions[code].includes(moves[code][city]), `${code} ${city}`);
+  const s = { ...L.newState('GB'), cities: { ES: { Madrid: 1, Granada: 1, 'Málaga': 1, Bilbao: 0 }, XX: { Nowhere: 1 } } };
+  L.citiesToRegions(s, moves);
+  assert.deepEqual(s.regions, { ES: { Madrid: 1, Andalusia: 1 } });
+  assert.equal(s.cities, undefined);
 });
