@@ -1,11 +1,11 @@
-import { WINDOW_HOURS, activeTrip, arrive, startDemo, skipAhead, windowAt, photoOnDay, timeLeft, yearsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, TERRITORIES } from './logic.js';
+import { WINDOW_HOURS, activeTrip, arrive, startDemo, skipAhead, windowAt, photoOnDay, timeLeft, yearsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, toBlob, toJpeg, shrink } from './store.js';
 import { drawScene, FORMATS, drawScore as paintScore } from './pictures.js';
 import { drawMap, countryView } from './map.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2026-12-26.1';
+const VERSION = '2026-12-26.2';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -61,9 +61,12 @@ const borders = () => bordersReady ||= fetch('borders.json')
   .catch(e => { bordersReady = null; throw e; });
 
 // The names of every country's regions. Empty until the file has loaded, and the app works without it.
-let regions = {}, regionsReady = null;
+let regions = {}, headings = {}, regionsReady = null;
 const getJson = url => fetch(url).then(r => { if (!r.ok) throw new Error('missing'); return r.json(); });
-const loadRegions = () => regionsReady ||= getJson('regions.json').then(list => { regions = list; }).catch(() => { regionsReady = null; });
+const loadRegions = () => regionsReady ||= Promise.all([getJson('regions.json'), getJson('region-headings.json')]).then(async ([list, heads]) => {
+  regions = list; headings = heads;
+  if (splitRegions(data.state, regions, headings)) await save();
+}).catch(() => { regionsReady = null; });
 const progress = code => regionProgress(data.state, code, regions[code]);
 
 /** The outlines of one country's regions, or null if it isn't split into any. */
@@ -439,7 +442,7 @@ function renderWorld() {
     <div class="head"><h3>Your countries</h3>${ticked ? `<span class="dim">${plural(ticked, 'region')} explored</span>` : ''}</div>
     <ul class="list">${list.map(code => {
       const p = progress(code);
-      return `<li><button class="row" data-stamp="${code}"><span>${flag(code)} ${esc(countryName(code))}<small>${code === data.state.home ? 'Home' : first[code] ? show(first[code], { month: 'short', year: 'numeric' }) : 'Added'}${p.total ? `, ${p.have} of ${plural(p.total, 'region')}` : ''}</small></span><span class="end chev">${p.total ? `${p.percent}%` : ''}</span></button></li>`;
+      return `<li><button class="row" data-stamp="${code}"><span>${flag(code)} ${esc(countryName(code))}<small>${code === data.state.home ? 'Home' : first[code] ? show(first[code], { month: 'short', year: 'numeric' }) : 'Added'}${p.total ? `, ${p.have} of ${plural(p.total, 'region')}` : ''}${data.state.split?.[code] ? `<b class="tint"> ${data.state.split[code].length} to update</b>` : ''}</small></span><span class="end chev">${p.total ? `${p.percent}%` : ''}</span></button></li>`;
     }).join('')}</ul>
     <p class="note">Tap a country to tick off its regions. They don't change your world score.</p>
     <p class="note">The 195 are the members of the United Nations, plus Vatican City and Palestine.${c.territories.length ? ` ${c.territories.map(countryName).map(esc).join(', ')} ${c.territories.length === 1 ? "isn't" : "aren't"} on that list, so ${c.territories.length === 1 ? "it's" : "they're"} shown but not counted.` : ''}${data.state.trips.some(t => t.demo) ? ' Demo trips are included until you remove them.' : ''}</p>`;
@@ -502,17 +505,21 @@ const regionScore = (code, p) => `<b>${p.percent}%</b><span class="dim">${p.perc
 function regionCard(code) {
   const p = progress(code), mine = data.state.regions[code] ?? {};
   if (!p.total) return '';
+  const asked = data.state.split?.[code] ?? [];
+  const chips = names => `<div class="chips">${names.map(name => `<button class="chip" data-region="${esc(name)}" aria-pressed="${!!mine[name]}">${esc(name)}</button>`).join('')}</div>`;
   return `<div class="card regions"><div class="score" role="status">${regionScore(code, p)}</div>
     <canvas id="region-map" role="img" aria-label="Map of ${esc(countryName(code))} with the regions you've explored filled in"></canvas>
-    <div class="chips">${regions[code].map(name => `<button class="chip" data-region="${esc(name)}" aria-pressed="${!!mine[name]}">${esc(name)}</button>`).join('')}</div>
+    ${headings[code] ? Object.entries(headings[code]).sort(([a], [b]) => asked.includes(b) - asked.includes(a)).map(([heading, names]) => `<h3>${esc(heading)}</h3>
+      ${asked.includes(heading) ? `<div class="asked"><p>You'd ticked ${esc(heading)} before it was split up. Tap the parts you've been to.</p><button class="tint" data-settle="${esc(heading)}">Dismiss</button></div>` : ''}${chips(names)}`).join('') : chips(regions[code])}
     <p class="dim">Tap each region you've explored.${data.state.locationOn ? ' Open the app while you\'re in one and it\'s ticked for you.' : ''}</p></div>
     <div id="region-stamps"></div>`;
 }
 
 let stampOpen = null;
 $('stamp').addEventListener('click', async e => {
-  const b = e.target.closest('[data-region]'), code = stampOpen;
+  const b = e.target.closest('[data-region], [data-settle]'), code = stampOpen;
   if (!b) return;
+  if (b.dataset.settle) { settleSplit(data.state, code, headings, b.dataset.settle); b.parentElement.remove(); await save(); return; }
   const on = b.getAttribute('aria-pressed') !== 'true', p = (setRegion(data.state, code, b.dataset.region, on), progress(code));
   b.setAttribute('aria-pressed', on);
   $('stamp').querySelector('.regions .score').innerHTML = regionScore(code, p);
@@ -545,6 +552,7 @@ async function paintRegions() {
 // Redraws what's behind the sheet, and puts you back where you were.
 $('stamp').addEventListener('close', () => {
   const y = scrollY, from = stampOpen;
+  if (settleSplit(data.state, from, headings)) save();
   render();
   scrollTo(0, y);
   document.querySelector(`#${tab()} [data-stamp="${from}"], #${tab()} [data-do=regions]`)?.focus({ preventScroll: true });

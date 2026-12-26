@@ -3,7 +3,6 @@
 // Countries whose small areas are joined into the larger regions people know.
 // `by: 'region'` starts from Natural Earth's grouping, `name` gives the English name, and `move` puts single areas elsewhere.
 export const GROUPED = {
-  GB: { name: { 'Greater London': 'London', 'East': 'East of England', 'Yorkshire and the Humber': 'Yorkshire and the Humber', 'West Wales and the Valleys': 'Wales', 'East Wales': 'Wales', 'Eastern': 'Scotland', 'South Western': 'Scotland', 'North Eastern': 'Scotland', 'Highlands and Islands': 'Scotland' } },
   ES: { name: { 'Foral de Navarra': 'Navarre', 'País Vasco': 'Basque Country', 'Aragón': 'Aragon', 'Cataluña': 'Catalonia', 'Andalucía': 'Andalusia', 'Castilla y León': 'Castile and León', 'Valenciana': 'Valencian Community', 'Canary Is.': 'Canary Islands', 'Islas Baleares': 'Balearic Islands', 'Castilla-La Mancha': 'Castilla–La Mancha' } },
   FR: { name: { "Provence-Alpes-Côte-d'Azur": "Provence-Alpes-Côte d'Azur", 'Bretagne': 'Brittany', 'Normandie': 'Normandy', 'Corse': 'Corsica', 'Centre-Val de Loire': 'Centre-Val de Loire' }, own: { 'Guyane française': 'GF', 'Martinique': 'MQ', 'Guadeloupe': 'GP', 'Réunion': 'RE', 'Mayotte': 'YT' } },
   IT: { name: { "Valle d'Aosta": 'Aosta Valley', 'Piemonte': 'Piedmont', 'Lombardia': 'Lombardy', 'Trentino-Alto Adige': 'Trentino–South Tyrol', 'Toscana': 'Tuscany', 'Sardegna': 'Sardinia' } },
@@ -25,8 +24,99 @@ export const GROUPED = {
     move: { 'Krasnodar Krai': 'South', Rostov: 'South', Astrakhan: 'South', Volgograd: 'South', Adygea: 'South', 'Republic of Adygea': 'South', Kalmykia: 'South', 'Republic of Kalmykia': 'South', 'Stavropol Krai': 'North Caucasus', 'Karachay-Cherkess Republic': 'North Caucasus', 'Kabardino-Balkaria': 'North Caucasus', 'Republic of North Ossetia-Alania': 'North Caucasus', 'Republic of Ingushetia': 'North Caucasus', 'Chechen Republic': 'North Caucasus', 'Republic of Dagestan': 'North Caucasus' } }
 };
 
-// Countries grouped by hand. Every area has to be listed.
+// Countries grouped by hand. Every area has to be listed. A line starting with # is a heading in the app.
 export const BY_HAND = {
+  GB: `# Scotland
+Highlands and Skye: Highland
+Outer Hebrides: Outer Hebrides
+Orkney: Orkney Islands
+Shetland: Shetland Islands
+Aberdeenshire and Moray: Aberdeen, Aberdeenshire, Moray
+Perthshire, Dundee and Angus: Perth and Kinross, Dundee, Angus
+Fife (St Andrews): Fife
+Edinburgh and the Lothians: Edinburgh, East Lothian, Midlothian, West Lothian
+Stirling and Falkirk: Stirling, Clackmannanshire, Falkirk
+Argyll and Bute: Argyll and Bute
+Glasgow and the Clyde Valley: Glasgow, East Dunbartonshire, East Renfrewshire, Inverclyde, North Lanarkshire, Renfrewshire, South Lanarkshire, West Dunbartonshire
+Ayrshire and Arran: East Ayrshire, North Ayrshire, South Ayrshire
+Dumfries and Galloway: Dumfries and Galloway
+Scottish Borders: Scottish Borders
+# Wales
+Anglesey: Anglesey
+Gwynedd (Snowdonia): Gwynedd
+North East Wales: Conwy, Denbighshire, Flintshire, Wrexham
+Mid Wales: Powys, Ceredigion
+Pembrokeshire: Pembrokeshire
+Carmarthenshire: Carmarthenshire
+Swansea and Gower: Swansea, Neath Port Talbot
+South Wales Valleys: Blaenau Gwent, Bridgend, Caerphilly, Merthyr Tydfil, Rhondda Cynon Taf, Torfaen
+Cardiff and the Vale: Cardiff, Vale of Glamorgan
+Monmouthshire and Newport: Monmouthshire, Newport
+# Northern Ireland
+Belfast: Belfast
+County Antrim (Giant's Causeway): Antrim, Ballymena, Ballymoney, Carrickfergus, Larne, Lisburn, Moyle, Newtownabbey
+County Armagh: Armagh, Craigavon
+County Down: Ards, Banbridge, Castlereagh, Down, Newry and Mourne, North Down
+County Fermanagh: Fermanagh
+County Londonderry (Derry): Coleraine, Derry, Limavady, Magherafelt
+County Tyrone: Dungannon and South Tyrone, Mid Ulster, Omagh, Strabane
+# North West
+Cheshire: Cheshire East, Cheshire West and Chester, Halton, Warrington
+Cumbria (Lake District): Cumbria
+Greater Manchester: Bolton, Bury, Manchester, Oldham, Rochdale, Salford, Stockport, Tameside, Trafford, Wigan
+Lancashire: Blackburn with Darwen, Blackpool, Lancashire
+Merseyside (Liverpool): Knowsley, Liverpool, Merseyside, Sefton, Wirral
+# North East
+County Durham: Darlington, Durham
+Northumberland: Northumberland
+Tees Valley: Hartlepool, Middlesbrough, Redcar and Cleveland, Stockton-on-Tees
+Tyne and Wear (Newcastle): Gateshead, Newcastle upon Tyne, North Tyneside, South Tyneside, Sunderland
+# Yorkshire and the Humber
+East Yorkshire and Hull: East Riding of Yorkshire, Kingston upon Hull
+North Yorkshire (York): North Yorkshire, York
+South Yorkshire (Sheffield): Barnsley, Doncaster, Rotherham, Sheffield
+West Yorkshire (Leeds): Bradford, Calderdale, Kirklees, Leeds, Wakefield
+# East Midlands
+Derbyshire (Peak District): Derby, Derbyshire
+Leicestershire: Leicester, Leicestershire
+Lincolnshire: Lincolnshire, North East Lincolnshire, North Lincolnshire
+Northamptonshire: Northamptonshire
+Nottinghamshire: Nottingham, Nottinghamshire
+Rutland: Rutland
+# West Midlands
+Birmingham and the Black Country: Birmingham, Coventry, Dudley, Sandwell, Solihull, Walsall, Wolverhampton
+Herefordshire: Herefordshire
+Shropshire: Shropshire, Telford and Wrekin
+Staffordshire: Staffordshire, Stoke-on-Trent
+Warwickshire: Warwickshire
+Worcestershire: Worcestershire
+# East of England
+Bedfordshire: Bedford, Central Bedfordshire, Luton
+Cambridgeshire: Cambridgeshire, Peterborough
+Essex: Essex, Southend-on-Sea, Thurrock
+Hertfordshire: Hertfordshire
+Norfolk: Norfolk
+Suffolk: Suffolk
+# London
+London: Barking and Dagenham, Barnet, Bexley, Brent, Bromley, Camden, Croydon, Ealing, Enfield, Greenwich, Hackney, Hammersmith and Fulham, Haringey, Harrow, Havering, Hillingdon, Hounslow, Islington, Kensington and Chelsea, Kingston upon Thames, Lambeth, Lewisham, London, Merton, Newham, Redbridge, Richmond upon Thames, Southwark, Sutton, Tower Hamlets, Waltham Forest, Wandsworth, Westminster
+# South East
+Berkshire: Bracknell Forest, Reading, Slough, West Berkshire, Windsor and Maidenhead, Wokingham
+Buckinghamshire: Buckinghamshire, Milton Keynes
+East Sussex (Brighton): Brighton and Hove, East Sussex
+Hampshire: Hampshire, Portsmouth, Southampton
+Isle of Wight: Isle of Wight
+Kent: Kent, Medway
+Oxfordshire: Oxfordshire
+Surrey: Surrey
+West Sussex: West Sussex
+# South West
+Bristol: Bristol
+Cornwall and Scilly: Cornwall, Isles of Scilly
+Devon: Devon, Plymouth, Torbay
+Dorset: Bournemouth, Dorset, Poole
+Gloucestershire: Gloucestershire, South Gloucestershire
+Somerset and Bath: Bath and North East Somerset, North Somerset, Somerset
+Wiltshire (Stonehenge): Swindon, Wiltshire`,
   TR: `Marmara (Istanbul): Kırklareli, Edirne, Istanbul, Tekirdağ, Çanakkale, Sakarya, Kocaeli, Yalova, Bursa, Balıkesir, Bilecik
 Aegean: İzmir, Aydın, Muğla, Manisa, Denizli, Kütahya, Uşak, Afyonkarahisar
 Mediterranean: Antalya, Mersin, Adana, Hatay, Isparta, Burdur, Osmaniye, Kahramanmaraş

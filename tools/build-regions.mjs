@@ -3,7 +3,9 @@
 // The file comes from github.com/nvkelso/natural-earth-vector. Edit region-groups.mjs to change which areas count.
 // Writes regions.json { "ES": ["Andalusia", ...] } and region-shapes.json { "ES": { per, shapes } }. The shapes use the same format as
 // borders.json, in whole steps of 1/per of a degree. Small countries use finer steps.
-// People's ticks are saved by name, so don't rename a region.
+// region-headings.json { "GB": { "Scotland": [...] } } sorts long lists under headings.
+// People's ticks are saved by name, so don't rename a region. If you split one, make its old name a heading and the app
+// asks people which parts they've been to.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { CONTINENTS, TERRITORIES } from '../logic.js';
@@ -11,24 +13,30 @@ import { GROUPED, BY_HAND, RENAME } from './region-groups.mjs';
 const load = createRequire(process.cwd() + '/');
 const { topology } = load('topojson-server'), { merge } = load('topojson-client'), { presimplify, simplify } = load('topojson-simplify');
 
+const MISNAMED = { 'GB-WRL': 'Wirral' }; // Natural Earth calls it Halton, which is a different place
 const byCode = {}, odd = { 'Northern Cyprus': 'CY', Somaliland: 'SO' };
 for (const f of JSON.parse(readFileSync(process.argv[2])).features) {
   const p = f.properties, crimea = /Crimea|Sevastopol/.test(p.name_en);
   const code = crimea ? 'UA' : odd[p.admin] || p.iso_a2;
   if (!/^[A-Z]{2}$/.test(code)) continue;
-  (byCode[code] ||= []).push({ f, name: p.name === 'District of Columbia' ? p.name : p.name_en || p.name, region: p.region, at: [p.longitude, p.latitude] });
+  (byCode[code] ||= []).push({ f, name: MISNAMED[p.iso_3166_2] ?? (p.name === 'District of Columbia' ? p.name : p.name_en || p.name), region: p.region, at: [p.longitude, p.latitude] });
 }
 
 const shorter = s => s.replace(/^(Emirate|Canton|Province|Governorate|Municipality|Republic) of /, '').replace(/ (Province|Prefecture|County|Governorate|Region|Department|Municipality|Voivodeship|Oblast|Canton|State|Zone|Quarter|Parish|City|Regional Corporation|Community Development Council)$/, '');
-const problems = [];
+const problems = [], headings = {};
+// Countries with small regions keep finer outlines than their size would give them.
+const FINE = { GB: 0.0002 };
 
 /** Region name for each area of a country. An area can also move to another country's list. */
 function sort(code, areas) {
   const out = [], add = (a, name, to = code) => out.push({ ...a, name, to });
   if (BY_HAND[code]) {
     const home = {}; let rest = null;
+    let heading = null;
     for (const line of BY_HAND[code].split('\n')) {
+      if (line[0] === '#') { ((headings[code] ||= {})[heading = line.slice(2)]) = []; continue; }
       const [name, list] = line.split(': ');
+      if (heading) headings[code][heading].push(name);
       if (list === '*') rest = name; else for (const a of list.split(', ')) home[a] = name;
     }
     for (const a of areas) if (home[a.name] || rest) add(a, home[a.name] || rest); else problems.push(`${code}: ${a.name} left out`);
@@ -75,9 +83,9 @@ for (const [code, areas] of Object.entries(sorted)) {
   // Areas share their edges, so simplifying them together leaves no gaps. Bigger countries lose finer detail.
   let topo = topology({ all: { type: 'FeatureCollection', features: areas.map(a => a.f) } });
   const all = areas.reduce((n, a) => n + (a.f.geometry.type === 'Polygon' ? [a.f.geometry.coordinates] : a.f.geometry.coordinates).reduce((m, p) => m + size(p[0]), 0), 0); // in square degrees
-  topo = simplify(presimplify(topo), Math.min(0.012, Math.max(0.00002, all * 0.00008)));
+  topo = simplify(presimplify(topo), FINE[code] ?? Math.min(0.012, Math.max(0.00002, all * 0.00008)));
   const out = {};
-  per = all < 12 ? 1000 : 100;
+  per = all < 12 || FINE[code] ? 1000 : 100;
   for (const name of list) {
     const shapes = topo.objects.all.geometries.filter((g, i) => areas[i].name === name);
     const polys = merge(topo, shapes).coordinates.sort((a, b) => size(b[0]) - size(a[0]));
@@ -93,6 +101,7 @@ for (const [code, areas] of Object.entries(sorted)) {
   outlines[code] = { per, shapes: out };
 }
 writeFileSync('regions.json', JSON.stringify(names));
+writeFileSync('region-headings.json', JSON.stringify(headings));
 writeFileSync('region-shapes.json', JSON.stringify(outlines));
 console.log(problems.join('\n'));
 console.log(Object.keys(names).length, 'countries,', Object.values(names).flat().length, 'regions');

@@ -121,6 +121,9 @@ details[open] summary::after{transform:rotate(-135deg)}
 .meter .full{background:var(--green)}
 .row .end small{text-align:right}
 .regions canvas{display:block;width:100%}
+.regions h3{font-size:17px;margin:4px 0 -4px}
+.asked{background:light-dark(#fff3cf,#3d3000);border-radius:16px;padding:12px 14px 4px;font-size:15px}
+.asked button{min-height:44px;font-weight:600}
 /* Score */
 #places-list{display:grid;gap:12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}

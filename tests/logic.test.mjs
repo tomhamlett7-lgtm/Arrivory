@@ -137,18 +137,18 @@ test('region names match their outlines, with none twice', () => {
 });
 
 test('positions land in the right region', () => {
-  for (const [code, lat, lon, name] of [['ES', 41.39, 2.17, 'Catalonia'], ['ES', 28.12, -15.43, 'Canary Islands'], ['GB', 53.48, -2.24, 'North West'], ['GB', 57.48, -4.22, 'Scotland'], ['GB', 51.48, -3.18, 'Wales'], ['MT', 35.9, 14.514, 'South and Valletta'], ['MT', 36.04, 14.24, 'Gozo and Comino'], ['US', 21.31, -157.86, 'Hawaii'], ['TH', 7.88, 98.39, 'Southern Thailand'], ['FJ', -17.8, 177.42, 'Western'], ['JP', 35.01, 135.77, 'Kansai'], ['PT', 32.65, -16.91, 'Madeira']]) {
+  for (const [code, lat, lon, name] of [['ES', 41.39, 2.17, 'Catalonia'], ['ES', 28.12, -15.43, 'Canary Islands'], ['GB', 53.48, -2.24, 'Greater Manchester'], ['GB', 57.48, -4.22, 'Highlands and Skye'], ['GB', 51.48, -3.18, 'Cardiff and the Vale'], ['GB', 53.39, -3.03, 'Merseyside (Liverpool)'], ['GB', 50.26, -5.05, 'Cornwall and Scilly'], ['GB', 54.6, -3.13, 'Cumbria (Lake District)'], ['GB', 54.6, -5.93, 'Belfast'], ['GB', 53.58, -2.43, 'Greater Manchester'], ['GB', 53.07, -4.08, 'Gwynedd (Snowdonia)'], ['GB', 51.45, -2.59, 'Bristol'], ['GB', 55.95, -3.19, 'Edinburgh and the Lothians'], ['GB', 51.18, -1.83, 'Wiltshire (Stonehenge)'], ['MT', 35.9, 14.514, 'South and Valletta'], ['MT', 36.04, 14.24, 'Gozo and Comino'], ['US', 21.31, -157.86, 'Hawaii'], ['TH', 7.88, 98.39, 'Southern Thailand'], ['FJ', -17.8, 177.42, 'Western'], ['JP', 35.01, 135.77, 'Kansai'], ['PT', 32.65, -16.91, 'Madeira']]) {
     assert.equal(regionAt(code, lat, lon), name, `${code} ${lat},${lon}`);
   }
 });
 
 test('regions are ticked and counted per country, and leave the world score alone', () => {
   const s = L.newState('GB'), before = L.completion(s).percent;
-  assert.equal(L.reachRegion(s, 'GB', 'Wales'), true);
-  assert.equal(L.reachRegion(s, 'GB', 'Wales'), false);
-  assert.deepEqual(L.regionProgress(s, 'GB', regions.GB), { have: 1, total: 12, percent: 8 });
-  L.setRegion(s, 'GB', 'Wales', false);
-  assert.equal(L.reachRegion(s, 'GB', 'Wales'), false, 'a region you untick stays unticked');
+  assert.equal(L.reachRegion(s, 'GB', 'Kent'), true);
+  assert.equal(L.reachRegion(s, 'GB', 'Kent'), false);
+  assert.deepEqual(L.regionProgress(s, 'GB', regions.GB), { have: 1, total: 79, percent: 1 });
+  L.setRegion(s, 'GB', 'Kent', false);
+  assert.equal(L.reachRegion(s, 'GB', 'Kent'), false, 'a region you untick stays unticked');
   assert.equal(L.regionProgress(s, 'GB', regions.GB).have, 0);
   assert.equal(L.regionProgress(s, 'VA', undefined).total, 0);
   assert.equal(L.completion(s).percent, before);
@@ -161,4 +161,25 @@ test('cities ticked before carry over to their region', () => {
   L.citiesToRegions(s, moves);
   assert.deepEqual(s.regions, { ES: { Madrid: 1, Andalusia: 1 } });
   assert.equal(s.cities, undefined);
+});
+
+const headings = load('region-headings.json');
+
+test('headings hold every region of their country exactly once', () => {
+  for (const code in headings) assert.deepEqual(Object.values(headings[code]).flat().sort(), [...regions[code]].sort(), code);
+});
+
+test('ticks for regions that were split up are kept until the parts are chosen', () => {
+  const s = { ...L.newState('GB'), regions: { GB: { Scotland: 1, London: 1, 'North West': 1, Wales: 0 }, ES: { Madrid: 1 } } };
+  assert.equal(L.splitRegions(s, regions, headings), true);
+  assert.deepEqual(s.regions, { GB: { London: 1 }, ES: { Madrid: 1 } });
+  assert.deepEqual(s.split, { GB: ['Scotland', 'North West'] });
+  assert.equal(L.splitRegions(s, regions, headings), false);
+  assert.equal(L.settleSplit(s, 'GB', headings), false);
+  L.setRegion(s, 'GB', 'Fife (St Andrews)', true);
+  assert.equal(L.settleSplit(s, 'GB', headings), true);
+  assert.deepEqual(s.split.GB, ['North West']);
+  L.settleSplit(s, 'GB', headings, 'North West');
+  assert.equal(s.split.GB, undefined);
+  assert.equal(L.settleSplit(s, 'ES', headings), false);
 });

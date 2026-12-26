@@ -228,6 +228,33 @@ export function regionProgress(state, code, list) {
   return { have, total, percent: total ? Math.round(have / total * 100) : 0 };
 }
 
+/**
+ * When a region is split up, its old name becomes a heading. Nobody can tell which parts an old tick meant, so it moves
+ * to `state.split`, such as { GB: ['Scotland'] }, and the app asks. Returns true if anything moved.
+ */
+export function splitRegions(state, regions, headings) {
+  let moved = false;
+  for (const code in headings) {
+    const ticks = state.regions[code] ?? {};
+    for (const name of Object.keys(ticks)) {
+      if (regions[code].includes(name) || !headings[code][name]) continue;
+      if (ticks[name]) ((state.split ??= {})[code] ??= []).push(name);
+      delete ticks[name];
+      moved = true;
+    }
+  }
+  return moved;
+}
+
+/** Stops asking about an old region: all of a country's that now have a part ticked, or just `name`. */
+export function settleSplit(state, code, headings, name) {
+  const waiting = state.split?.[code];
+  if (!waiting) return false;
+  const left = waiting.filter(h => name ? h !== name : !headings[code][h].some(n => state.regions[code]?.[n]));
+  if (left.length) state.split[code] = left; else delete state.split[code];
+  return left.length !== waiting.length;
+}
+
 /** Turns cities ticked in the version before regions into the regions they're in. `moves` is city-regions.json. */
 export function citiesToRegions(state, moves) {
   for (const [code, ticks] of Object.entries(state.cities ?? {})) {
