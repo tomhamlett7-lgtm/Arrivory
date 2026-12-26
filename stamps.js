@@ -41,3 +41,14 @@ export function stamp(code, name, note) {
     ${text.map((l, i) => `<text x="80" y="${(top + i * step).toFixed(1)}" font-size="${size.toFixed(1)}">${esc(l)}</text>`).join('')}
     ${note ? `<text class="when" x="80" y="${kind === 5 ? 118 : 123}" font-size="${kind === 5 ? 11.5 : 13}">${esc(note)}</text>` : ''}</g></svg>`;
 }
+
+const LIGHT = ['#1f4fbf', '#b3261e', '#176b3a', '#6a35a8', '#0b6b78', '#9a4a00'];
+
+/** The same stamp as a picture address, with its styles built in, for drawing on a card. */
+export function stampPicture(code, name, note) {
+  const colour = LIGHT[(hash(code) * 7 >> 4) % INKS];
+  const svg = stamp(code, name, note).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" ')
+    .replace('>', `><style>.edge>*{fill:none;stroke:${colour};stroke-width:3.4}.inner>*{fill:none;stroke:${colour};stroke-width:1.2;stroke-dasharray:3 2.6}.solid,text{fill:${colour}}text{text-anchor:middle;font:800 20px -apple-system,system-ui,"Helvetica Neue",Arial,sans-serif}</style>`)
+    .replace(/font-size="([\d.]+)"/g, 'style="font-size:$1px"');
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}

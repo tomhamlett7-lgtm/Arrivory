@@ -151,3 +151,31 @@ export const FORMATS = {
       return [canvas];
     } }
 };
+
+/** The "Beat my score" card, sized for a Story. Keeps clear of the top and bottom, where Instagram puts its buttons. */
+export function drawScore({ percent, have, stamps, more, address }) {
+  const { canvas, x } = page(1080, 1920, 1);
+  x.fillStyle = '#fbf4e4'; x.fillRect(0, 0, 1080, 1920);
+  // Fine wavy lines, like the pages of a passport.
+  x.strokeStyle = '#eadfc4'; x.lineWidth = 2;
+  for (let y = -40; y < 1960; y += 22) {
+    x.beginPath();
+    for (let i = 0; i <= 1080; i += 20) x.lineTo(i, y + 16 * Math.sin(i / 90 + y / 130));
+    x.stroke();
+  }
+  const ink = '#15203a';
+  x.textAlign = 'center';
+  text(x, percent, 540, 510, 290, 800, 960, ink);
+  text(x, `of the world, ${countryCount(have)}`, 540, 600, 60, 700, 940, ink);
+  const n = stamps.length, cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5, rows = Math.ceil(n / cols);
+  const cell = Math.min(980 / cols, 700 / rows, 400), top = 640 + (700 - rows * cell) / 2;
+  stamps.forEach((img, i) => {
+    const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols), size = cell * 1.02;
+    x.drawImage(img, 540 + (i % cols - inRow / 2) * cell - (size - cell) / 2, top + row * cell - (size - cell) / 2, size, size);
+  });
+  if (more > 0) text(x, `and ${more} more`, 540, 1392, 42, 700, 900, ink);
+  x.fillStyle = '#d9281e'; x.beginPath(); x.roundRect(190, 1420, 700, 132, 66); x.fill();
+  text(x, 'Beat my score', 540, 1510, 72, 800, 620);
+  text(x, address || 'Arrivory', 540, 1610, address ? 38 : 48, 700, 960, ink);
+  return canvas;
+}

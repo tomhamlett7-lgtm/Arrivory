@@ -1,8 +1,8 @@
 import { WINDOW_HOURS, activeTrip, arrive, startDemo, skipAhead, windowAt, photoOnDay, timeLeft, yearsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt } from './logic.js';
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, toBlob, toJpeg, shrink } from './store.js';
-import { drawScene, FORMATS } from './pictures.js';
+import { drawScene, FORMATS, drawScore as paintScore } from './pictures.js';
 import { drawMap } from './map.js';
-import { stamp } from './stamps.js';
+import { stamp, stampPicture } from './stamps.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -88,7 +88,7 @@ function render() {
   ({ today: renderToday, diary: renderDiary, recap: renderRecap, world: renderWorld })[now]();
   $('clear-row').hidden = !data.state.trips.some(t => t.demo);
 }
-addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { render(); scrollTo(0, 0); readChallenge(); });
 const go = t => { if (tab() === t) render(); else location.hash = t; };
 
 // Today
@@ -106,7 +106,8 @@ function renderToday() {
   if (!trip) {
     $('today').innerHTML = `${top}<div class="card welcome">${view}<div><h2>Welcome to Arrivory</h2>
       <p class="dim">Your trip starts when you land in a new country. You'll have ${WINDOW_HOURS} hours to take a photo, and the window opens again at the same time each day you're there.</p>
-      <button class="big" data-do="demo">Try a demo trip</button></div></div>${place}`;
+      <button class="big" data-do="demo">Try a demo trip</button></div></div>
+      <ul class="list"><li><button class="row" data-do="score"><span>What's your world score?<small>Tick your countries, then challenge a friend</small></span><span class="chev"></span></button></li></ul>${place}`;
     return;
   }
   const w = windowAt(trip, now), photo = photoOnDay(trip, data.photos, w.day), left = w.closes - now;
@@ -143,6 +144,7 @@ $('today').addEventListener('click', async e => {
   const act = b.dataset.do;
   if (act === 'settings') $('settings').showModal();
   if (act === 'check') checkCountry();
+  if (act === 'score') openPlaces();
   if (act === 'demo') { await beginDemo('ES'); render(); }
   if (act === 'landing') openLanding(trip);
   if (act === 'skip') {
@@ -393,7 +395,7 @@ function renderWorld() {
   const c = completion(data.state), first = firstLandings();
   const top = `<div class="top"><h1>World completion</h1></div>
     <div class="switch" role="group" aria-label="View"><button data-library="map" aria-pressed="${library === 'map'}">Map</button><button data-library="stamps" aria-pressed="${library === 'stamps'}">Stamps</button></div>`;
-  const add = '<button class="big soft" id="add-places">Add countries you\'ve visited</button>';
+  const add = '<button class="big" id="open-score">Share my score</button><button class="big soft" id="add-places">Add countries you\'ve visited</button>';
   if (library === 'stamps') { $('world').innerHTML = top + stampLibrary(c, first) + add; return; }
   const list = [...c.visited].sort((a, b) => (b === data.state.home) - (a === data.state.home) || (first[b] ?? 0) - (first[a] ?? 0) || countryName(a).localeCompare(countryName(b)));
   $('world').innerHTML = `${top}
@@ -449,26 +451,109 @@ themeWatch.observe(document.documentElement, { attributes: true, attributeFilter
 const EXTRA = 'AW AI AX BM BQ CK CW KY FK FO GG GI GP GL GF GU HK IM JE XK MO MF MP MS MQ YT NC NU PN PR PF RE SH SX TC TW VG VI'.split(' ');
 const CODES = [...Object.values(CONTINENTS).flat(), ...EXTRA].sort((a, b) => countryName(a).localeCompare(countryName(b), 'en-GB'));
 
+// The countries UK travellers visit most often come first, so most people can finish in a few taps.
+const POPULAR = 'ES FR IT PT GR TR IE NL DE BE CH AT PL CZ HR CY MT DK SE NO IS US CA MX AE EG MA TH IN AU'.split(' ');
+
+/** Your real countries only. Demo trips never count towards a score you share. */
+const myScore = () => completion({ ...data.state, trips: data.state.trips.filter(t => !t.demo) });
+const percentText = c => `${c.percent.toFixed(c.percent > 0 && c.percent < 10 ? 1 : 0)}%`;
+
 function renderPlaces() {
-  const q = $('places-search').value.trim().toLowerCase(), { visited } = completion(data.state);
-  const fixed = new Set([data.state.home, ...data.state.trips.map(t => t.code)]);
-  const found = CODES.filter(c => countryName(c).toLowerCase().includes(q));
-  $('places-list').innerHTML = found.map(c => `<li><button class="row" data-code="${c}" aria-pressed="${visited.has(c)}" ${fixed.has(c) ? 'disabled' : ''}><span>${flag(c)} ${esc(countryName(c))}</span>${visited.has(c) ? '<span class="tick"></span>' : ''}</button></li>`).join('') || '<li><div class="row dim">No match</div></li>';
+  const q = $('places-search').value.trim().toLowerCase(), c = myScore();
+  const fixed = new Set([data.state.home, ...data.state.trips.filter(t => !t.demo).map(t => t.code)]);
+  const chip = x => `<button class="chip" data-code="${x}" aria-pressed="${c.visited.has(x)}" ${fixed.has(x) ? 'disabled' : ''}>${flag(x)} ${esc(countryName(x))}</button>`;
+  const group = (name, codes) => codes.length ? `<h3>${name}</h3><div class="chips">${codes.map(chip).join('')}</div>` : '';
+  const byName = codes => [...codes].sort((a, b) => countryName(a).localeCompare(countryName(b), 'en-GB')), rest = codes => byName(codes.filter(x => !POPULAR.includes(x)));
+  $('places-list').innerHTML = q
+    ? group('Results', CODES.filter(x => countryName(x).toLowerCase().includes(q))) || '<p class="dim">No match.</p>'
+    : group('Popular', POPULAR) + Object.entries(CONTINENTS).map(([name, codes]) => group(name, rest(codes))).join('') + group('Territories', rest(EXTRA));
+  $('places-total').textContent = `${countries(c.have)}, ${percentText(c)} of the world`;
 }
+
+function openPlaces() {
+  $('places-search').value = '';
+  $('places-home').value = data.state.home;
+  $('challenge').hidden = !toBeat;
+  $('challenge').textContent = toBeat ? `Your friend has been to ${countries(toBeat)}. Tick yours and see if you can beat them.` : '';
+  renderPlaces();
+  if (!$('places').open) $('places').showModal();
+  $('places').scrollTop = 0;
+}
+
 $('world').addEventListener('click', e => {
   const b = e.target.closest('button');
-  if (b?.id === 'add-places') { $('places-search').value = ''; renderPlaces(); $('places').showModal(); }
+  if (b?.id === 'add-places') openPlaces();
+  if (b?.id === 'open-score') openScore();
   if (b?.dataset.stamp) openStamp(b.dataset.stamp);
   if (b?.dataset.library) { library = b.dataset.library; renderWorld(); document.querySelector(`[data-library="${library}"]`).focus(); }
 });
 $('places-search').addEventListener('input', renderPlaces);
+$('places-home').addEventListener('change', async e => {
+  data.state.home = $('home-country').value = e.target.value;
+  renderPlaces(); render();
+  await save();
+});
 $('places-list').addEventListener('click', async e => {
   const code = e.target.closest('button')?.dataset.code, s = data.state;
   if (!code) return;
   s.visited = s.visited.includes(code) ? s.visited.filter(c => c !== code) : [...s.visited, code];
-  await save(); renderPlaces();
-  document.querySelector(`[data-code="${code}"]`)?.focus();
-  renderWorld();
+  renderPlaces();
+  document.querySelector(`[data-code="${code}"]`)?.focus({ preventScroll: true });
+  if (tab() === 'world') renderWorld();
+  await save();
+});
+$('see-score').onclick = () => { $('places').close(); openScore(); };
+
+// Beat my score
+
+async function drawScore(d) {
+  // Home first, then a spread of the rest. The card has room for 20.
+  const list = [...d.codes].sort((a, b) => b.home - a.home), shown = list.slice(0, 20);
+  const stamps = await Promise.all(shown.map(x => loadImage(stampPicture(x.code, x.name, x.home ? 'HOME' : 'VISITED'))));
+  return paintScore({ ...d, stamps, more: list.length - shown.length });
+}
+
+const LIVE = 'https://tomhamlett7-lgtm.github.io/Arrivory/';
+const isLive = location.href.toLowerCase().startsWith(LIVE.toLowerCase());
+let toBeat = 0, card = null;
+
+/** Friends arrive on a link ending #beat-14. #score opens the picker with nobody to beat. */
+function readChallenge() {
+  const match = location.hash.match(/^#(?:score|beat-(\d{1,3}))$/);
+  if (!match) return;
+  toBeat = Math.min(195, +match[1] || 0);
+  history.replaceState(null, '', '#world');
+  render();
+  openPlaces();
+}
+
+async function openScore() {
+  const c = myScore(), diff = c.have - toBeat;
+  $('score-title').textContent = !toBeat ? 'Your world score' : diff > 0 ? `You win, ${c.have} to ${toBeat}` : diff === 0 ? `It's a draw at ${c.have}` : `${countries(-diff)} behind`;
+  $('score-body').innerHTML = '<p class="dim">Making your card…</p>';
+  $('score').showModal();
+  try {
+    const canvas = await drawScore({ percent: percentText(c), have: c.have, codes: [...c.visited].map(x => ({ code: x, name: countryName(x), home: x === data.state.home })), address: isLive ? LIVE.replace('https://', '').replace(/\/$/, '') : '' });
+    const file = new File([await toBlob(canvas)], 'arrivory-score.jpg', { type: 'image/jpeg' });
+    if (card) URL.revokeObjectURL(card.url);
+    card = { file, url: URL.createObjectURL(file), have: c.have };
+    const share = navigator.canShare?.({ files: [file] });
+    $('score-body').innerHTML = `<img class="score-card" src="${card.url}" alt="${percentText(c)} of the world completed, ${countries(c.have)}. Beat my score.">
+      ${share ? '<button class="big" id="share-card">Share my card</button>' : '<p class="dim">Press and hold the card to save it.</p>'}
+      ${isLive ? '<button class="big soft" id="share-link">Send a challenge link</button><p class="dim">For a Story, add a link sticker and paste your challenge link. Friends see the score to beat.</p>' : '<p class="dim">Challenge links switch on when Arrivory is live on its own web address.</p>'}
+      <button class="plain" id="edit-score">Change my countries</button>`;
+  } catch { $('score-body').innerHTML = '<p>The card couldn\'t be made. Close this and try again.</p>'; }
+}
+$('score').addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (b?.id === 'share-card') navigator.share({ files: [card.file] }).catch(() => {});
+  if (b?.id === 'edit-score') { $('score').close(); openPlaces(); }
+  if (b?.id === 'share-link') {
+    const url = `${LIVE}#beat-${card.have}`, text = `I've been to ${countries(card.have)}. Beat my score:`;
+    // Not awaited: Safari only opens the share menu straight after a tap.
+    navigator.clipboard?.writeText(url).then(() => { b.textContent = 'Link copied'; }, () => {});
+    if (navigator.share) navigator.share({ text, url }).catch(() => {});
+  }
 });
 
 // Demo and settings
@@ -505,13 +590,14 @@ $('home-country').onchange = async e => { data.state.home = e.target.value; awai
 
 // Start
 
-$('destination').innerHTML = $('home-country').innerHTML = CODES.map(c => `<option value="${c}">${flag(c)} ${esc(countryName(c))}</option>`).join('');
+$('destination').innerHTML = $('places-home').innerHTML = $('home-country').innerHTML = CODES.map(c => `<option value="${c}">${flag(c)} ${esc(countryName(c))}</option>`).join('');
 try { await openStore(); } catch { problem = "This browser isn't letting Arrivory save, so anything you add will go when you close the page."; }
 // Clears photos left behind by demos that have already ended.
 if (data.state.trips.some(t => t.demo && t.endedAt && !t.id.startsWith('sample-'))) await removeDemo(false, activeTrip(data.state));
 $('home-country').value = data.state.home;
 $('destination').value = 'JP';
 render();
+readChallenge();
 if (data.state.locationOn) checkCountry();
 setInterval(() => { if (!document.hidden && tab() === 'today' && activeTrip(data.state) && !document.querySelector('dialog[open]')) renderToday(); }, 30000);
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Arrivory</title>
-<meta name="claude:search" content="A travel photo diary app in the style of BeReal. Landing in a new country starts a 16-hour photo window that repeats each day of the trip. People take one photo a day, pick a favourite for each country, make a year-end Instagram post and track the share of the world's countries they've visited on a map, collecting a passport-style stamp for each. Looks like a built-in iPhone app, in light and dark.">
+<meta name="claude:search" content="A travel photo diary app in the style of BeReal. Landing in a new country starts a 16-hour photo window that repeats each day of the trip. People take one photo a day, pick a favourite for each country, make a year-end Instagram post and track the share of the world's countries they've visited on a map, collecting a passport-style stamp for each, and share a score card for friends to beat. Looks like a built-in iPhone app, in light and dark.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="One photo a day, in every country you visit.">
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
@@ -11,6 +11,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Arrivory">
+<meta property="og:title" content="What % of the world have you completed?">
+<meta property="og:description" content="Tick off your countries, get your score and challenge a friend to beat it.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tomhamlett7-lgtm.github.io/Arrivory/">
+<meta property="og:image" content="https://tomhamlett7-lgtm.github.io/Arrivory/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
@@ -59,9 +65,16 @@
 </dialog>
 <dialog id="stamp" aria-label="Stamp"></dialog>
 <dialog id="places" aria-labelledby="places-title">
-  <header><span></span><h2 id="places-title">Add countries</h2><button data-close class="strong">Done</button></header>
-  <input id="places-search" type="search" class="search" placeholder="Search" aria-label="Search countries" autocomplete="off">
-  <ul class="list" id="places-list"></ul>
+  <header><span></span><h2 id="places-title">Where have you been?</h2><button data-close class="strong">Done</button></header>
+  <p id="challenge" class="card" hidden></p>
+  <ul class="list"><li><label class="row" for="places-home">Home country<select id="places-home"></select></label></li></ul>
+  <input id="places-search" type="search" class="search" placeholder="Search countries" aria-label="Search countries" autocomplete="off">
+  <div id="places-list"></div>
+  <footer><span id="places-total" role="status"></span><button class="big" id="see-score">See my score</button></footer>
+</dialog>
+<dialog id="score" aria-labelledby="score-title">
+  <header><span></span><h2 id="score-title"></h2><button data-close class="strong">Done</button></header>
+  <div id="score-body"></div>
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <header><span></span><h2 id="settings-title">Settings</h2><button data-close class="strong">Done</button></header>
