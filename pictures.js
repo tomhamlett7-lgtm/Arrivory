@@ -1,0 +1,87 @@
+// Drawn pictures: the sample trips and the year poster.
+
+const tools = c => {
+  const x = c.getContext('2d');
+  return {
+    x,
+    sky: (a, b, to = 1200) => { const g = x.createLinearGradient(0, 0, 0, to); g.addColorStop(0, a); g.addColorStop(1, b); x.fillStyle = g; x.fillRect(0, 0, 900, 1200); },
+    shape: (colour, path) => { x.fillStyle = colour; x.fill(new Path2D(path)); },
+    disc: (colour, cx, cy, r) => { x.fillStyle = colour; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); }
+  };
+};
+
+const scenes = {
+  beach({ sky, shape, disc }) {
+    sky('#5cc0e0', '#fde6c8', 620); disc('#fff3cf', 690, 210, 78);
+    shape('#c98a68', 'M0 560Q160 470 330 520T620 560V640H0z');
+    shape('#1592a8', 'M0 560H900V900H0z'); shape('#54c1c0', 'M0 760Q300 700 520 770T900 750V960H0z');
+    shape('#fff', 'M0 838Q280 776 520 842T900 818V850Q700 850 520 874T0 868z');
+    shape('#f3cd94', 'M0 862Q280 800 520 868T900 844V1200H0z'); shape('#e2b475', 'M0 1090Q400 1010 900 1110V1200H0z');
+    shape('#d9a868', 'M240 1050a150 26 0 1 0 300 0a150 26 0 1 0 -300 0z'); shape('#7b4a2c', 'M352 780h12l20 276h-14z');
+    shape('#e8523f', 'M170 850Q210 690 350 700Q510 700 550 832Q360 770 170 850z'); shape('#fff0e2', 'M262 816Q290 716 350 700Q400 720 430 796Q340 780 262 816z');
+  },
+  hills({ sky, shape, disc, x }) {
+    sky('#f7a35c', '#ffe9c4', 760); disc('#fff6da', 270, 330, 92);
+    shape('#d9a877', 'M0 560Q200 450 420 530T900 480V1200H0z'); shape('#b39a55', 'M0 680Q260 540 520 650T900 600V1200H0z');
+    shape('#7f8f3f', 'M0 860Q340 660 640 790T900 760V1200H0z'); shape('#f0dcae', 'M610 1200Q520 1010 640 900Q700 840 640 782L656 784Q740 850 700 920Q640 1030 800 1200z');
+    shape('#4d6a30', 'M0 1000Q260 860 470 1010T720 1200H0z');
+    for (const [a, b, h] of [[560, 790, 190], [600, 800, 230], [650, 806, 170], [740, 800, 210]]) { x.fillStyle = '#24401f'; x.beginPath(); x.ellipse(a, b - h / 2, 18, h / 2, 0, 0, 7); x.fill(); }
+    shape('#f4e3cd', 'M770 700h96v80h-96z'); shape('#b8492f', 'M758 704l60-44 60 44z');
+  },
+  fjord({ sky, shape, disc }) {
+    sky('#8a7bbd', '#ffc7a0', 700); disc('#fff0c9', 470, 566, 62);
+    shape('#9a8fb8', 'M0 420L160 300 330 470 420 620H0z'); shape('#8579a8', 'M900 380L720 280 600 460 520 620H900z');
+    shape('#4b4a78', 'M0 360L110 260 250 520 380 660H0z'); shape('#3d3c68', 'M900 460L800 330 660 560 560 660H900z');
+    shape('#e98f7a', 'M0 640H900V1200H0z'); shape('#4a4f80', 'M0 640H390Q260 820 0 900z'); shape('#3b4070', 'M900 640H550Q660 860 900 960z');
+    shape('#ffe2b5', 'M440 650h64l24 60h-110zM400 740h150l20 26H380zM360 810h220l16 24H340z');
+    shape('#23264d', 'M0 1020Q240 960 420 1080T760 1200H0z'); shape('#b5382f', 'M100 940h130v90H100z'); shape('#2a1c35', 'M88 946l78-62 78 62z'); shape('#ffd98a', 'M146 966h34v32h-34z');
+  },
+  island({ sky, shape, disc, x }) {
+    sky('#2f93cf', '#cdeaf0', 700); shape('#6c86a8', 'M430 560Q600 460 900 540V620H430z');
+    shape('#0d6ea8', 'M0 600H900V1200H0z'); shape('#2b8fc0', 'M0 760Q420 700 900 780V840Q420 760 0 820z');
+    shape('#b98a66', 'M0 520Q180 560 300 760T620 1200H0z');
+    for (const [a, b, w, h] of [[0, 560, 150, 170], [120, 660, 150, 160], [30, 760, 190, 200], [230, 830, 150, 170], [120, 940, 220, 260], [350, 1020, 170, 180]]) {
+      x.fillStyle = '#fff'; x.fillRect(a, b, w, h); x.fillStyle = '#d6e2ee'; x.fillRect(a + w * .72, b, w * .28, h); x.fillStyle = '#2465a8'; x.fillRect(a + w * .22, b + h * .4, w * .2, h * .32);
+    }
+    shape('#fff', 'M150 660a72 72 0 0 1 144 0z'); disc('#1c62ad', 222, 640, 64); shape('#fff', 'M150 650h144v30H150z');
+    shape('#fff', 'M660 850l0-130 80 130z'); shape('#f3ece4', 'M610 862h170l-28 30h-120z');
+    disc('#e0457b', 40, 1160, 70); disc('#f0679a', 100, 1190, 60); disc('#c9316a', 0, 1110, 48);
+  },
+  peaks({ sky, shape }) {
+    sky('#6fb0e6', '#e9f4fb', 760);
+    shape('#a3b9d4', 'M0 640L170 420 300 540 440 360 640 640V800H0z'); shape('#5f7ba3', 'M250 820L590 210 900 700V820z'); shape('#48638b', 'M590 210L640 480 580 640 700 820H900V700z');
+    shape('#fff', 'M590 210L446 468l58-34 36 60 52-54 44 44 30-28 84 34z'); shape('#dbe6f2', 'M590 210l28 244 18 30 30-28 84 34z');
+    shape('#2f5d44', 'M0 760Q240 700 480 780T900 740V960H0z'); shape('#2a7f98', 'M0 880H900V1060H0z'); shape('#7fc0cc', 'M180 930h420l-60 14H240zM420 986h330l-40 12H470z');
+    shape('#6da04b', 'M0 1030Q400 960 900 1050V1200H0z'); shape('#d8402f', 'M90 1010h470q40 0 50 62H90z'); shape('#fff', 'M120 1024h70v24h-70zM210 1024h70v24h-70zM300 1024h70v24h-70zM390 1024h70v24h-70zM480 1024h70v24h-70z'); shape('#3b2a2a', 'M60 1072h600v10H60z');
+  }
+};
+
+export function drawScene(name) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 900; canvas.height = 1200;
+  scenes[name](tools(canvas));
+  return canvas;
+}
+
+/** A 1080 x 1920 picture, the right size for Stories. */
+export function drawPoster(year, summary, tiles) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080; canvas.height = 1920;
+  const x = canvas.getContext('2d'), font = 'Gabarito, system-ui, sans-serif';
+  x.fillStyle = '#4f0d21'; x.fillRect(0, 0, 1080, 1920);
+  x.fillStyle = '#ffeee1'; x.textBaseline = 'alphabetic';
+  x.font = `900 270px ${font}`; x.fillText(String(year), 56, 290);
+  x.font = `700 58px ${font}`; x.fillText(summary, 64, 385);
+  const cols = tiles.length <= 1 ? 1 : tiles.length <= 4 ? 2 : 3, rows = Math.ceil(tiles.length / cols), gap = 18;
+  const top = 440, height = 1320, h = (height - gap * (rows - 1)) / rows;
+  tiles.forEach(({ img, flag }, i) => {
+    const row = Math.floor(i / cols), inRow = Math.min(cols, tiles.length - row * cols), w = (960 - gap * (inRow - 1)) / inRow;
+    const px = 60 + (i % cols) * (w + gap), py = top + row * (h + gap);
+    const s = Math.max(w / img.naturalWidth, h / img.naturalHeight), iw = img.naturalWidth * s, ih = img.naturalHeight * s;
+    x.save(); x.beginPath(); x.roundRect(px, py, w, h, 28); x.clip();
+    x.drawImage(img, px + (w - iw) / 2, py + (h - ih) / 2, iw, ih); x.restore();
+    x.font = `72px ${font}`; x.fillText(flag, px + 20, py + h - 28);
+  });
+  x.font = `800 56px ${font}`; x.fillText('Travels', 60, 1858);
+  return canvas;
+}

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Travels</title>
+<meta name="claude:search" content="A photo diary app that asks for a picture each time you reach a new country, then plays the year back as a story-style dump. People can pretend to land somewhere, add photos and captions, and make a poster. Deep burgundy passport look with stamps. Similar to BeReal, but for holidays.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Asks for a photo when you reach a new country, then plays your year back.">
+<meta name="theme-color" content="#4f0d21">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Travels">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Travels</h1>
+  <button id="open-settings" class="round" aria-label="Demo and settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>
+  </button>
+</header>
+<main id="home"></main>
+
+<dialog id="capture" aria-labelledby="capture-title">
+  <div class="bar"><h2 id="capture-title"></h2><button class="round" data-close aria-label="Close">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="shot" class="photo" hidden></div>
+  <p id="shot-hint">Show where you are right now. You can add a selfie afterwards.</p>
+  <label id="caption-label" hidden>Caption (optional)<input id="caption" maxlength="120" autocomplete="off"></label>
+  <button id="save" class="big" hidden>Save to my year</button>
+  <label class="big file" id="take-main"><span>Take your photo</span><input id="file-main" type="file" accept="image/*" capture="environment"></label>
+  <label class="big quiet file" id="take-selfie" hidden><span>Add a selfie</span><input id="file-selfie" type="file" accept="image/*" capture="user"></label>
+  <label class="link file"><span>Choose from your library</span><input id="file-library" type="file" accept="image/*"></label>
+  <p id="capture-problem" class="problem" role="alert"></p>
+</dialog>
+
+<dialog id="detail" aria-label="Photo"></dialog>
+<dialog id="dump" aria-label="Year dump"></dialog>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="bar"><h2 id="settings-title">Demo and settings</h2><button class="round" data-close aria-label="Close">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <h3>Pretend to travel</h3>
+  <label>Land in<select id="destination"></select></label>
+  <button id="land" class="big">Land now</button>
+  <button id="samples" class="big quiet"></button>
+  <button id="clear-samples" class="link">Remove sample trips</button>
+  <h3>Home</h3>
+  <label>Home country<select id="home-country"></select></label>
+  <p class="small">You won't be asked for photos at home. Your country is worked out on this device, and your photos stay on it too. Clearing your browser data deletes them.</p>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
