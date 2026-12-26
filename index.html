@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Arrivory</title>
-<meta name="claude:search" content="A travel photo diary app in the style of BeReal. Landing in a new country starts a 16-hour photo window that repeats each day of the trip. People take one photo a day, pick a favourite for each country, make a year-end Instagram post and track the share of the world's countries they've visited on a map. Looks like a built-in iPhone app, in light and dark.">
+<meta name="claude:search" content="A travel photo diary app in the style of BeReal. Landing in a new country starts a 16-hour photo window that repeats each day of the trip. People take one photo a day, pick a favourite for each country, make a year-end Instagram post and track the share of the world's countries they've visited on a map, collecting a passport-style stamp for each. Looks like a built-in iPhone app, in light and dark.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="One photo a day, in every country you visit.">
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
@@ -57,6 +57,7 @@
   <header><span></span><h2 id="cover-title"></h2><button data-close class="strong">Done</button></header>
   <p class="note">Tap the photo you want for this country.</p><div id="cover-grid" class="grid"></div>
 </dialog>
+<dialog id="stamp" aria-label="Stamp"></dialog>
 <dialog id="places" aria-labelledby="places-title">
   <header><span></span><h2 id="places-title">Add countries</h2><button data-close class="strong">Done</button></header>
   <input id="places-search" type="search" class="search" placeholder="Search" aria-label="Search countries" autocomplete="off">

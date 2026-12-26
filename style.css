@@ -89,6 +89,28 @@ label.row{white-space:nowrap}
 .meter{height:8px;border-radius:4px;background:var(--fill);overflow:hidden;margin-top:6px}
 .meter i{display:block;height:100%;border-radius:4px;background:var(--tint)}
 .bar-row{padding:12px 16px 14px 0}.bar-row div:first-child{display:flex;justify-content:space-between;gap:12px}
+.switch{display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:24px;background:var(--fill)}
+.switch button{min-height:44px;border-radius:21px;font-weight:500}
+.switch [aria-pressed=true]{background:light-dark(#fff,#636366);font-weight:600;box-shadow:0 2px 8px #0000001f}
+/* Stamps */
+.card .head{margin:0}
+.stamps{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:10px}
+.stamps.small{grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px;padding-top:8px}
+.stamps button{border-radius:18px}.stamps button:active{transform:scale(.95)}
+.stamp{display:block;width:100%;stroke:none;color:var(--ink-colour)}
+.stamp .edge>*{fill:none;stroke:currentColor;stroke-width:3.4}
+.stamp .inner>*{fill:none;stroke:currentColor;stroke-width:1.2;stroke-dasharray:3 2.6}
+.stamp .solid,.stamp text{fill:currentColor}
+.stamp text{text-anchor:middle;font-weight:800;letter-spacing:-.01em}
+.stamp .when{font-weight:700;letter-spacing:.02em}
+.ink0{--ink-colour:light-dark(#1f4fbf,#8db4ff)}.ink1{--ink-colour:light-dark(#b3261e,#ff9a8f)}.ink2{--ink-colour:light-dark(#176b3a,#74d99a)}
+.ink3{--ink-colour:light-dark(#6a35a8,#c9a2ff)}.ink4{--ink-colour:light-dark(#0b6b78,#6fd3e0)}.ink5{--ink-colour:light-dark(#9a4a00,#ffb66b)}
+.blank{--ink-colour:var(--dim)}.blank .edge>*{stroke-width:1.6;stroke-dasharray:5 5;opacity:.7}.blank text{font-weight:600}
+.one .stamp{width:min(66vw,260px);margin:auto}
+summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;color:var(--tint);cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:9px;height:9px;margin-right:4px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
+details[open] summary::after{transform:rotate(-135deg)}
 /* Tab bar */
 nav{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom,0px)*.6);width:min(calc(100% - 32px),400px);display:grid;grid-template-columns:repeat(4,1fr);padding:4px;border-radius:34px;background:var(--bar);-webkit-backdrop-filter:blur(22px) saturate(1.8);backdrop-filter:blur(22px) saturate(1.8);box-shadow:0 0 0 .5px var(--line),0 8px 30px #0000002e}
 nav a{display:grid;justify-items:center;align-content:center;gap:1px;min-height:56px;border-radius:30px;color:var(--ink);text-decoration:none;font-size:13px;font-weight:500;line-height:1.2}

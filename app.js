@@ -2,6 +2,7 @@ import { WINDOW_HOURS, activeTrip, arrive, startDemo, skipAhead, windowAt, photo
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, toBlob, toJpeg, shrink } from './store.js';
 import { drawScene, FORMATS } from './pictures.js';
 import { drawMap } from './map.js';
+import { stamp } from './stamps.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -379,18 +380,58 @@ $('play').addEventListener('close', () => { clearTimeout(timer); playing = null;
 
 // World
 
-function renderWorld() {
-  const c = completion(data.state), first = {};
+let library = 'map';
+
+/** When you first landed in each country. */
+function firstLandings() {
+  const first = {};
   for (const t of data.state.trips) first[t.code] = Math.min(first[t.code] ?? Infinity, t.landedAt);
+  return first;
+}
+
+function renderWorld() {
+  const c = completion(data.state), first = firstLandings();
+  const top = `<div class="top"><h1>World completion</h1></div>
+    <div class="switch" role="group" aria-label="View"><button data-library="map" aria-pressed="${library === 'map'}">Map</button><button data-library="stamps" aria-pressed="${library === 'stamps'}">Stamps</button></div>`;
+  const add = '<button class="big soft" id="add-places">Add countries you\'ve visited</button>';
+  if (library === 'stamps') { $('world').innerHTML = top + stampLibrary(c, first) + add; return; }
   const list = [...c.visited].sort((a, b) => (b === data.state.home) - (a === data.state.home) || (first[b] ?? 0) - (first[a] ?? 0) || countryName(a).localeCompare(countryName(b)));
-  $('world').innerHTML = `<div class="top"><h1>World completion</h1></div>
+  $('world').innerHTML = `${top}
     <div class="card"><div class="score"><b>${c.percent.toFixed(c.percent > 0 && c.percent < 10 ? 1 : 0)}%</b><span class="dim">${c.have} of ${c.total} countries</span></div><canvas id="map" role="img" aria-label="World map with the countries you've visited filled in"></canvas></div>
-    <button class="big soft" id="add-places">Add countries you've visited</button>
+    ${add}
     <h3>Continents</h3><ul class="list">${c.continents.map(k => `<li><div class="bar-row"><div><span>${k.name}</span><span class="dim">${k.have} of ${k.total}</span></div><div class="meter"><i style="width:${k.have / k.total * 100}%"></i></div></div></li>`).join('')}</ul>
     <h3>Your countries</h3><ul class="list">${list.map(code => `<li><div class="row"><span>${flag(code)} ${esc(countryName(code))}</span><span class="end">${code === data.state.home ? 'Home' : first[code] ? show(first[code], { month: 'short', year: 'numeric' }) : 'Added'}</span></div></li>`).join('')}</ul>
     <p class="note">The 195 are the members of the United Nations, plus Vatican City and Palestine.${c.territories.length ? ` ${c.territories.map(countryName).map(esc).join(', ')} ${c.territories.length === 1 ? "isn't" : "aren't"} on that list, so ${c.territories.length === 1 ? "it's" : "they're"} shown but not counted.` : ''}${data.state.trips.some(t => t.demo) ? ' Demo trips are included until you remove them.' : ''}</p>`;
   paintMap();
 }
+const stampNote = (code, first) => code === data.state.home ? 'HOME' : first[code] ? show(first[code], { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase() : 'VISITED';
+
+function stampLibrary(c, first) {
+  const group = (name, codes) => {
+    const got = codes.filter(x => c.visited.has(x)).sort((a, b) => (first[a] ?? 0) - (first[b] ?? 0)), missing = codes.filter(x => !c.visited.has(x)).sort((a, b) => countryName(a).localeCompare(countryName(b), 'en-GB'));
+    return { got: got.length, html: `<div class="card"><div class="head"><h2>${name}</h2><span class="dim">${missing.length ? `${got.length} of ${codes.length}` : 'Complete'}</span></div>
+      ${got.length ? `<div class="stamps">${got.map(x => `<button data-stamp="${x}" aria-label="${esc(countryName(x))} stamp">${stamp(x, countryName(x), stampNote(x, first))}</button>`).join('')}</div>` : '<p class="dim">No stamps yet.</p>'}
+      ${missing.length ? `<details data-group="${name}" ${openGroups.has(name) ? 'open' : ''}><summary>${missing.length} still to collect</summary><div class="stamps small">${missing.map(x => `<div role="img" aria-label="${esc(countryName(x))}, not collected">${stamp(x, countryName(x))}</div>`).join('')}</div></details>` : ''}</div>` };
+  };
+  const groups = Object.entries(CONTINENTS).map(([name, codes]) => group(name, codes)).sort((a, b) => (b.got > 0) - (a.got > 0));
+  return `<div class="card score"><b>${c.have}</b><span class="dim">of ${c.total} stamps collected</span><div class="meter"><i style="width:${c.percent}%"></i></div></div>
+    ${groups.map(g => g.html).join('')}${c.territories.length ? group('Bonus stamps', c.territories).html.replace('Complete', 'Not part of the 195') : ''}`;
+}
+
+const openGroups = new Set();
+$('world').addEventListener('toggle', e => { const name = e.target.dataset.group; if (name) e.target.open ? openGroups.add(name) : openGroups.delete(name); }, true);
+
+function openStamp(code) {
+  const first = firstLandings(), trips = data.state.trips.filter(t => t.code === code), mine = data.photos.filter(p => p.code === code).sort((a, b) => a.at - b.at);
+  $('stamp').innerHTML = `<header><span></span><h2>${flag(code)} ${esc(countryName(code))}</h2><button data-close class="strong">Done</button></header>
+    <div class="card one">${stamp(code, countryName(code), stampNote(code, first))}</div>
+    <ul class="list"><li><div class="row"><span>${code === data.state.home ? 'Home country' : first[code] ? 'First landed' : 'Added by you'}</span><span class="end">${first[code] ? longDate(first[code]) : ''}</span></div></li>
+      ${trips.length ? `<li><div class="row"><span>Trips</span><span class="end">${trips.length}</span></div></li>` : ''}</ul>
+    ${trips.length && trips.every(t => t.demo) ? '<p class="note">From a demo, so it goes when you remove the demo.</p>' : ''}
+    ${mine.length ? `<div class="grid">${mine.map(p => `<div class="tile"><img src="${photoUrl(p)}" alt="${esc(p.caption || longDate(p.at))}"><span>${shortDate(p.at)}</span></div>`).join('')}</div>` : ''}`;
+  $('stamp').showModal();
+}
+
 async function paintMap() {
   try {
     const rings = await borders();
@@ -399,7 +440,7 @@ async function paintMap() {
     drawMap($('map'), rings, completion(data.state).visited, { land: pick('--land'), tint: pick('--tint'), card: pick('--card') });
   } catch { $('map')?.replaceWith(Object.assign(document.createElement('p'), { className: 'dim', textContent: "The map couldn't load. Check your connection." })); }
 }
-const repaint = () => { if (tab() === 'world') paintMap(); };
+const repaint = () => { if (tab() === 'world' && library === 'map') paintMap(); };
 addEventListener('resize', repaint);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint);
 const themeWatch = new MutationObserver(repaint);
@@ -414,7 +455,12 @@ function renderPlaces() {
   const found = CODES.filter(c => countryName(c).toLowerCase().includes(q));
   $('places-list').innerHTML = found.map(c => `<li><button class="row" data-code="${c}" aria-pressed="${visited.has(c)}" ${fixed.has(c) ? 'disabled' : ''}><span>${flag(c)} ${esc(countryName(c))}</span>${visited.has(c) ? '<span class="tick"></span>' : ''}</button></li>`).join('') || '<li><div class="row dim">No match</div></li>';
 }
-$('world').addEventListener('click', e => { if (e.target.id === 'add-places') { $('places-search').value = ''; renderPlaces(); $('places').showModal(); } });
+$('world').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b?.id === 'add-places') { $('places-search').value = ''; renderPlaces(); $('places').showModal(); }
+  if (b?.dataset.stamp) openStamp(b.dataset.stamp);
+  if (b?.dataset.library) { library = b.dataset.library; renderWorld(); document.querySelector(`[data-library="${library}"]`).focus(); }
+});
 $('places-search').addEventListener('input', renderPlaces);
 $('places-list').addEventListener('click', async e => {
   const code = e.target.closest('button')?.dataset.code, s = data.state;

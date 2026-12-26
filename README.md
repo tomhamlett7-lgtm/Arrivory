@@ -1,6 +1,6 @@
 # Arrivory
 
-A travel photo diary web app. Landing in a new country starts a 16-hour window to take a photo, and the window opens again at the same time each day of the trip. At the end of the year you pick a photo for each country, choose a format and share it to Instagram. The World tab shows how much of the world you've visited.
+A travel photo diary web app. Landing in a new country starts a 16-hour window to take a photo, and the window opens again at the same time each day of the trip. At the end of the year you pick a photo for each country, choose a format and share it to Instagram. The World tab shows how much of the world you've visited, on a map and as a library of stamps.
 
 ## See it live
 
@@ -17,6 +17,7 @@ On an iPhone, open that link in Safari and choose Share, then Add to Home Screen
 - `store.js`: saving trips and photos
 - `pictures.js`: the sample pictures and the Instagram formats
 - `map.js`: the world map
+- `stamps.js`: the passport-style stamps
 - `borders.json`: country borders from Natural Earth (public domain), rebuilt with `tools/build-borders.mjs`
 
 Your location is checked on your device and never sent anywhere. Photos are saved only in your browser and are never added to this repository.
