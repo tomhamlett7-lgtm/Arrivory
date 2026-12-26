@@ -7,40 +7,90 @@ import * as L from '../logic.js';
 const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime();
 const rings = L.readBorders(JSON.parse(readFileSync(new URL('../borders.json', import.meta.url))));
 
-test('prompts once per arrival abroad, never at home', () => {
-  const t = L.newTracker('GB');
-  assert.equal(L.arrive(t, 'GB', at(2026, 1, 1), 'a'), null);
-  assert.equal(L.arrive(t, 'ES', at(2026, 2, 1), 'b').code, 'ES');
-  assert.equal(L.arrive(t, 'ES', at(2026, 2, 3), 'c'), null);
+const H = 3600000;
+const trip = landedAt => ({ id: 't', code: 'ES', landedAt, endedAt: null, demo: false });
+
+test('landing abroad starts a trip, home ends it', () => {
+  const s = L.newState('GB');
+  assert.equal(L.arrive(s, 'GB', at(2026, 1, 1), 'a'), null);
+  assert.equal(L.arrive(s, 'ES', at(2026, 2, 1), 'b').landedAt, at(2026, 2, 1));
+  assert.equal(L.arrive(s, 'ES', at(2026, 2, 2), 'c'), null);
+  L.arrive(s, 'GB', at(2026, 2, 5), 'd');
+  assert.equal(L.activeTrip(s), null);
+  assert.equal(L.arrive(s, 'ES', at(2026, 8, 1), 'e').id, 'e');
+  assert.equal(s.trips.length, 2);
 });
 
-test('a border hop stays quiet but a later trip prompts', () => {
-  const t = L.newTracker('GB');
-  assert.ok(L.arrive(t, 'FR', at(2026, 2, 4, 9), 'a'));
-  assert.ok(L.arrive(t, 'CH', at(2026, 2, 4, 13), 'b'));
-  assert.equal(L.arrive(t, 'FR', at(2026, 2, 4, 15), 'c'), null);
-  L.arrive(t, 'GB', at(2026, 2, 9), 'd');
-  assert.ok(L.arrive(t, 'FR', at(2026, 8, 1), 'e'));
-  assert.equal(t.waiting.filter(p => p.code === 'FR').length, 1);
+test('a border hop within a day carries on the same trip', () => {
+  const s = L.newState('GB');
+  L.arrive(s, 'FR', at(2026, 2, 4, 9), 'a');
+  L.arrive(s, 'CH', at(2026, 2, 4, 13), 'b');
+  assert.equal(L.arrive(s, 'FR', at(2026, 2, 4, 18), 'c').id, 'a');
+  assert.equal(L.activeTrip(s).landedAt, at(2026, 2, 4, 9));
 });
 
-test('pretending leaves the real country alone, and a new home drops its prompt', () => {
-  const t = L.newTracker('GB');
-  L.arrive(t, 'ES', at(2026, 1, 1), 'a');
-  L.pretendArrival(t, 'JP', at(2026, 1, 2), 'b');
-  assert.equal(t.current, 'ES');
-  L.changeHome(t, 'ES');
-  assert.deepEqual(t.waiting.map(p => p.code), ['JP']);
+test('the window opens at landing, lasts 16 hours and repeats daily', () => {
+  const t = trip(at(2026, 7, 10, 14));
+  assert.deepEqual(L.windowAt(t, t.landedAt), { day: 1, opens: at(2026, 7, 10, 14), closes: at(2026, 7, 11, 6), open: true, next: at(2026, 7, 11, 14) });
+  assert.equal(L.windowAt(t, t.landedAt + 16 * H - 1).open, true);
+  assert.equal(L.windowAt(t, t.landedAt + 16 * H).open, false);
+  assert.equal(L.windowAt(t, t.landedAt + 24 * H - 1).day, 1);
+  assert.equal(L.windowAt(t, t.landedAt + 24 * H).day, 2);
+  assert.equal(L.windowAt(t, at(2026, 7, 14, 15)).day, 5);
 });
 
-test('groups photos by year and opens on 31 December', () => {
-  const p = (code, when) => ({ code, at: when });
-  const d = L.yearDumps([p('IT', at(2026, 5, 1)), p('ES', at(2026, 2, 1)), p('ES', at(2026, 9, 1)), p('FR', at(2025, 12, 31, 23))]);
-  assert.deepEqual(d.map(x => x.year), [2026, 2025]);
-  assert.deepEqual(d[0].countries, ['ES', 'IT']);
+test('the window keeps its clock time when the clocks change', () => {
+  const t = trip(at(2026, 3, 27, 10));
+  for (const d of [28, 29, 30]) assert.equal(L.windowAt(t, at(2026, 3, d, 11)).opens, at(2026, 3, d, 10));
+  const u = trip(at(2026, 10, 23, 10));
+  for (const d of [24, 25, 26]) assert.equal(L.windowAt(u, at(2026, 10, d, 11)).opens, at(2026, 10, d, 10));
+});
+
+test('skipping ahead moves the demo on without touching real trips', () => {
+  const s = L.newState('GB'), now = at(2026, 5, 5);
+  const real = L.arrive(s, 'FR', now, 'r'), demo = L.startDemo(s, 'JP', now, 'd');
+  const photos = [{ id: 'p', tripId: 'd', at: now }];
+  assert.equal(L.activeTrip(s), demo);
+  L.skipAhead(demo, photos, 24);
+  assert.equal(L.windowAt(demo, now).day, 2);
+  assert.ok(L.photoOnDay(demo, photos, 1));
+  assert.equal(L.photoOnDay(demo, photos, 2), null);
+  assert.equal(real.landedAt, now);
+  assert.equal(s.current, 'FR');
+});
+
+test('groups the year by country and remembers the picked photo', () => {
+  const p = (id, code, when) => ({ id, code, at: when });
+  const list = [p('1', 'IT', at(2026, 5, 1)), p('2', 'ES', at(2026, 2, 1)), p('3', 'ES', at(2026, 9, 1)), p('4', 'FR', at(2025, 12, 31, 23))];
+  const y = L.yearsOf(list, { '2026-ES': '3' });
+  assert.deepEqual(y.map(x => x.year), [2026, 2025]);
+  assert.deepEqual(y[0].countries.map(c => c.code + c.cover.id), ['ES3', 'IT1']);
   assert.equal(L.daysUntilOpen(2026, at(2026, 12, 26, 18)), 5);
   assert.equal(L.daysUntilOpen(2026, at(2026, 12, 31, 0)), 0);
   assert.equal(L.daysUntilOpen(2025, at(2026, 3, 1)), 0);
+  assert.deepEqual([1, 5, 12].map(n => L.formatsFor(n)[0]), ['postcard', 'grid', 'carousel']);
+});
+
+test('world completion counts home, trips and added countries once, out of 195', () => {
+  const s = L.newState('GB');
+  L.arrive(s, 'ES', at(2026, 1, 1), 'a');
+  s.visited = ['ES', 'JP', 'GI'];
+  const c = L.completion(s);
+  assert.equal(c.total, 195);
+  assert.equal(new Set(Object.values(L.CONTINENTS).flat()).size, 195);
+  assert.equal(c.have, 3);
+  assert.deepEqual(c.territories, ['GI']);
+  assert.equal(c.continents.find(x => x.name === 'Europe').have, 2);
+});
+
+test('keeps photos and prompts saved by the first version', () => {
+  const photos = [{ id: 'x', code: 'ES', at: at(2026, 2, 2), arrived: at(2026, 2, 1), sample: false }];
+  const s = L.upgrade({ home: 'IE', current: 'JP', locationOn: true, waiting: [{ id: 'w', code: 'JP', at: at(2026, 3, 1), pretend: false }] }, photos);
+  assert.equal(s.home, 'IE');
+  assert.equal(L.activeTrip(s).code, 'JP');
+  assert.equal(L.yearsOf(photos)[0].countries[0].code, 'ES');
+  assert.equal(L.photoOnDay(s.trips[0], photos, 2).id, 'x');
+  assert.equal(L.upgrade(s, photos), s);
 });
 
 test('finds the right country, including islands, borders and tiny states', () => {
@@ -59,7 +109,8 @@ test('finds the right country, including islands, borders and tiny states', () =
   assert.equal(L.countryAt(rings, 45, -35), null);
 });
 
-test('delay text and flags', () => {
-  assert.equal(L.delayText(at(2026, 1, 1, 12), at(2026, 1, 1, 15)), 'Taken 3 hr after landing');
+test('time left and flags', () => {
+  assert.equal(L.timeLeft(9 * H + 60000 * 5), '9h 5m');
+  assert.equal(L.timeLeft(59000), '1m');
   assert.equal(L.flag('ES'), '🇪🇸');
 });

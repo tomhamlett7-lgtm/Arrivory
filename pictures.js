@@ -1,4 +1,4 @@
-// Drawn pictures: the sample trips and the year poster.
+// Drawn pictures: the sample trips and the Instagram formats.
 
 const tools = c => {
   const x = c.getContext('2d');
@@ -56,32 +56,98 @@ const scenes = {
   }
 };
 
-export function drawScene(name) {
+/** `later` flips the scene and warms the light, for a second day in the same place. */
+export function drawScene(name, later = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 900; canvas.height = 1200;
-  scenes[name](tools(canvas));
+  const t = tools(canvas);
+  if (later) { t.x.translate(900, 0); t.x.scale(-1, 1); }
+  scenes[name](t);
+  if (later) { t.x.globalCompositeOperation = 'multiply'; t.x.fillStyle = '#ffc9a3'; t.x.fillRect(0, 0, 900, 1200); }
   return canvas;
 }
 
-/** A 1080 x 1920 picture, the right size for Stories. */
-export function drawPoster(year, summary, tiles) {
+// Instagram formats. Each takes { year, countries: [{ name, flag, img }], photoCount } and returns its pictures.
+
+const FONT = '-apple-system, "SF Pro Display", system-ui, "Helvetica Neue", Arial, sans-serif';
+const countryCount = n => `${n} ${n === 1 ? 'country' : 'countries'}`;
+
+function page(w, h, scale) {
   const canvas = document.createElement('canvas');
-  canvas.width = 1080; canvas.height = 1920;
-  const x = canvas.getContext('2d'), font = 'Gabarito, system-ui, sans-serif';
-  x.fillStyle = '#4f0d21'; x.fillRect(0, 0, 1080, 1920);
-  x.fillStyle = '#ffeee1'; x.textBaseline = 'alphabetic';
-  x.font = `900 270px ${font}`; x.fillText(String(year), 56, 290);
-  x.font = `700 58px ${font}`; x.fillText(summary, 64, 385);
-  const cols = tiles.length <= 1 ? 1 : tiles.length <= 4 ? 2 : 3, rows = Math.ceil(tiles.length / cols), gap = 18;
-  const top = 440, height = 1320, h = (height - gap * (rows - 1)) / rows;
-  tiles.forEach(({ img, flag }, i) => {
-    const row = Math.floor(i / cols), inRow = Math.min(cols, tiles.length - row * cols), w = (960 - gap * (inRow - 1)) / inRow;
-    const px = 60 + (i % cols) * (w + gap), py = top + row * (h + gap);
-    const s = Math.max(w / img.naturalWidth, h / img.naturalHeight), iw = img.naturalWidth * s, ih = img.naturalHeight * s;
-    x.save(); x.beginPath(); x.roundRect(px, py, w, h, 28); x.clip();
-    x.drawImage(img, px + (w - iw) / 2, py + (h - ih) / 2, iw, ih); x.restore();
-    x.font = `72px ${font}`; x.fillText(flag, px + 20, py + h - 28);
+  canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+  const x = canvas.getContext('2d');
+  x.scale(scale, scale);
+  x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
+  return { canvas, x };
+}
+
+function cover(x, img, px, py, w, h, radius = 0) {
+  const s = Math.max(w / img.naturalWidth, h / img.naturalHeight), iw = img.naturalWidth * s, ih = img.naturalHeight * s;
+  x.save(); x.beginPath(); x.roundRect(px, py, w, h, radius); x.clip();
+  x.drawImage(img, px + (w - iw) / 2, py + (h - ih) / 2, iw, ih); x.restore();
+}
+
+function shade(x, w, h, from) {
+  const g = x.createLinearGradient(0, from, 0, h);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.78)');
+  x.fillStyle = g; x.fillRect(0, from, w, h - from);
+}
+
+function text(x, words, px, py, size, weight, max, colour = '#fff') {
+  x.fillStyle = colour;
+  do { x.font = `${weight} ${size}px ${FONT}`; size -= 2; } while (size > 14 && x.measureText(words).width > max);
+  x.fillText(words, px, py);
+}
+
+function tiles(x, countries, px, py, w, h, gap, radius) {
+  const n = countries.length, cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : n <= 20 ? 4 : 6;
+  const rows = Math.ceil(n / cols), th = (h - gap * (rows - 1)) / rows;
+  countries.forEach((c, i) => {
+    const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols), tw = (w - gap * (inRow - 1)) / inRow;
+    const tx = px + (i % cols) * (tw + gap), ty = py + row * (th + gap);
+    cover(x, c.img, tx, ty, tw, th, radius);
+    x.save(); x.beginPath(); x.roundRect(tx, ty, tw, th, radius); x.clip();
+    const g = x.createLinearGradient(0, ty + th - 120, 0, ty + th);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.65)');
+    x.fillStyle = g; x.fillRect(tx, ty + th - 120, tw, 120); x.restore();
+    text(x, `${c.flag} ${c.name}`, tx + 18, ty + th - 22, cols > 3 ? 24 : 32, 600, tw - 36);
   });
-  x.font = `800 56px ${font}`; x.fillText('Passport Diary', 60, 1858);
+}
+
+function photoPage(c, big, small, scale) {
+  const { canvas, x } = page(1080, 1350, scale);
+  cover(x, c.img, 0, 0, 1080, 1350); shade(x, 1080, 1350, 850);
+  text(x, big, 64, 1218, 104, 700, 950); text(x, small, 68, 1284, 42, 500, 950);
   return canvas;
 }
+
+export const FORMATS = {
+  postcard: { name: 'Postcard', about: 'One full photo for your feed',
+    draw: (d, s = 1) => [photoPage(d.countries[0], `${d.countries[0].flag} ${d.countries[0].name}`, String(d.year), s)] },
+  grid: { name: 'Grid', about: 'Every country in one feed post',
+    draw: (d, s = 1) => {
+      const { canvas, x } = page(1080, 1350, s);
+      text(x, String(d.year), 44, 158, 140, 800, 500);
+      x.textAlign = 'right'; text(x, countryCount(d.countries.length), 1036, 152, 48, 600, 500); x.textAlign = 'left';
+      tiles(x, d.countries, 24, 200, 1032, 1126, 14, 28);
+      return [canvas];
+    } },
+  carousel: { name: 'Carousel', about: 'Swipe through, one country each',
+    draw: (d, s = 1, first = false) => {
+      // Instagram allows 20 pictures in one post: the front page and up to 19 countries.
+      const shown = d.countries.slice(0, 19), { canvas, x } = page(1080, 1350, s);
+      cover(x, shown[0].img, 0, 0, 1080, 1350); x.fillStyle = 'rgba(0,0,0,.38)'; x.fillRect(0, 0, 1080, 1350);
+      text(x, String(d.year), 56, 700, 380, 800, 970);
+      text(x, `${countryCount(d.countries.length)}, ${d.photoCount} ${d.photoCount === 1 ? 'photo' : 'photos'}`, 68, 790, 56, 600, 940);
+      return first ? [canvas] : [canvas, ...shown.map((c, i) => photoPage(c, `${c.flag} ${c.name}`, `${i + 1} of ${shown.length}`, s))];
+    } },
+  story: { name: 'Story', about: 'Full screen, for your story',
+    draw: (d, s = 1) => {
+      const { canvas, x } = page(1080, 1920, s);
+      text(x, String(d.year), 56, 420, 250, 800, 960);
+      text(x, countryCount(d.countries.length), 66, 500, 58, 600, 940);
+      // Instagram covers the top and bottom of a story with its own buttons, so keep clear of them.
+      tiles(x, d.countries, 56, 560, 968, 1040, 16, 32);
+      return [canvas];
+    } }
+};

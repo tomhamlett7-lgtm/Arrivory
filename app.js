@@ -1,89 +1,29 @@
-import { newTracker, arrive, pretendArrival, changeHome, yearDumps, daysUntilOpen, delayText, flag, readBorders, countryAt } from './logic.js';
-import { drawScene, drawPoster } from './pictures.js';
+import { WINDOW_HOURS, activeTrip, arrive, startDemo, skipAhead, windowAt, photoOnDay, timeLeft, yearsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt } from './logic.js';
+import { data, openStore, write, photoUrl, forgetUrls, loadImage, toBlob, toJpeg, shrink } from './store.js';
+import { drawScene, FORMATS } from './pictures.js';
+import { drawMap } from './map.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
 const names = new Intl.DisplayNames(['en-GB'], { type: 'region' });
 const countryName = code => { try { return names.of(code) || code; } catch { return code; } };
-const niceDate = at => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const totals = d => `${plural(d.countries.length, 'country', 'countries')}, ${plural(d.photos.length, 'photo', 'photos')}`;
-const stamp = p => `<span class="stamp"><span><b>${esc(countryName(p.code))}</b>${niceDate(p.at)}</span></span>`;
+const show = (at, options) => new Date(at).toLocaleString('en-GB', options);
+const clock = at => show(at, { hour: '2-digit', minute: '2-digit' });
+const shortDate = at => show(at, { day: 'numeric', month: 'short' });
+const longDate = at => show(at, { day: 'numeric', month: 'long', year: 'numeric' });
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const countries = n => plural(n, 'country', 'countries');
+const dayWord = at => {
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : `on ${shortDate(at)}`;
+};
+const cross = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
 
-// Saving. Everything lives in this browser's own database.
+let problem = '', where = '', checking = false;
 
-let db = null, tracker = newTracker(), photos = [], problem = '', where = '';
-
-const request = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-
-async function openStore() {
-  const open = indexedDB.open('travels', 1);
-  open.onupgradeneeded = () => {
-    open.result.createObjectStore('photos', { keyPath: 'id' });
-    open.result.createObjectStore('state');
-  };
-  db = await request(open);
-  const t = db.transaction(['photos', 'state']);
-  const [saved, state] = await Promise.all([request(t.objectStore('photos').getAll()), request(t.objectStore('state').get('tracker'))]);
-  photos = saved;
-  if (state) tracker = { ...tracker, ...state };
-}
-
-/** Runs one all-or-nothing write. Rejects if the browser couldn't save it. */
-function write(change) {
-  if (!db) return Promise.resolve();
-  return new Promise((ok, no) => {
-    const t = db.transaction(['photos', 'state'], 'readwrite');
-    t.oncomplete = () => ok();
-    t.onerror = t.onabort = () => no(t.error || new Error('The browser stopped the save'));
-    t.objectStore('state').put(tracker, 'tracker');
-    change?.(t.objectStore('photos'));
-  });
-}
-
-async function saveState() {
-  try { await write(); } catch { problem = "Your browser couldn't save that change."; }
-}
-
-const urls = new Map();
-function photoUrl(p, part = 'photo') {
-  const key = p.id + part;
-  if (!urls.has(key)) urls.set(key, URL.createObjectURL(new Blob([p[part]], { type: 'image/jpeg' })));
-  return urls.get(key);
-}
-function forgetUrls(p) {
-  for (const key of [p.id + 'photo', p.id + 'selfie']) {
-    if (urls.has(key)) { URL.revokeObjectURL(urls.get(key)); urls.delete(key); }
-  }
-}
-
-// Photos
-
-function loadImage(src) {
-  return new Promise((ok, no) => {
-    const img = new Image();
-    img.onload = () => ok(img);
-    img.onerror = () => no(new Error('unreadable'));
-    img.src = src;
-  });
-}
-
-const toJpeg = canvas => new Promise((ok, no) =>
-  canvas.toBlob(b => b ? b.arrayBuffer().then(ok, no) : no(new Error('empty')), 'image/jpeg', 0.84));
-
-/** Shrinks a photo to a sensible size. This also drops hidden details such as its GPS position. */
-async function shrink(file) {
-  const src = URL.createObjectURL(file);
-  try {
-    const img = await loadImage(src);
-    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
-    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-    return await toJpeg(canvas);
-  } finally { URL.revokeObjectURL(src); }
+async function save(change, message = "Your browser couldn't save that change.") {
+  try { await write(change); problem = ''; return true; } catch { problem = message; return false; }
 }
 
 // Finding your country
@@ -94,117 +34,155 @@ const borders = () => bordersReady ||= fetch('borders.json')
   .then(readBorders)
   .catch(e => { bordersReady = null; throw e; });
 
-let checking = false;
 function checkCountry() {
   if (checking) return;
-  if (!navigator.geolocation) { where = "This browser can't share its location."; return render(); }
-  checking = true; where = 'Checking your country…'; render();
+  if (!navigator.geolocation) { where = "This browser can't share its location."; return renderToday(); }
+  checking = true; where = 'Checking your country…'; renderToday();
   const done = text => { checking = false; where = text; render(); };
   navigator.geolocation.getCurrentPosition(async pos => {
     try {
       const code = countryAt(await borders(), pos.coords.latitude, pos.coords.longitude);
       if (!code) return done("You don't seem to be in a country right now.");
-      arrive(tracker, code, Date.now(), newId());
-      tracker.locationOn = true;
-      await saveState();
+      arrive(data.state, code, Date.now(), newId());
+      data.state.locationOn = true;
+      await save();
       done(`You're in ${countryName(code)}`);
-    } catch { done("Couldn't load the country map. Check your connection and try again."); }
+    } catch { done("Couldn't load the country map. Check your connection."); }
   }, async err => {
     if (err.code === 1) {
-      tracker.locationOn = false;
-      await saveState();
-      done('Location is blocked for this page, but you can still pretend to land.');
+      data.state.locationOn = false;
+      await save();
+      done('Location is blocked for this page. You can still try the demo.');
     } else done("Couldn't find your location. Try again in a moment.");
   }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 0 });
 }
 
-// Home screen
+// Tabs
 
-const plane = `<svg viewBox="0 0 300 390" role="img" aria-label="View of a coastline through a plane window">
-<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fb3d1"/><stop offset="1" stop-color="#ffe0c2"/></linearGradient>
-<linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c8aa3"/><stop offset="1" stop-color="#0b5670"/></linearGradient>
-<clipPath id="pane"><rect x="42" y="42" width="216" height="306" rx="96"/></clipPath></defs>
-<rect x="4" y="4" width="292" height="382" rx="132" fill="#6b1730"/><rect x="18" y="18" width="264" height="354" rx="120" fill="#ffeee1"/>
-<rect x="30" y="30" width="240" height="330" rx="108" fill="#e3c3b0"/>
-<g clip-path="url(#pane)"><rect x="42" y="42" width="216" height="306" fill="url(#sky)"/><circle cx="196" cy="118" r="26" fill="#fff4d6"/>
-<path d="M30 196q30-34 62-16 20-30 54-8 34-8 40 24z" fill="#fff" opacity=".85"/>
-<path d="M42 214h216v140H42z" fill="url(#sea)"/><path d="M150 214q24-30 52-22 26-22 64-8v44h-120z" fill="#7a9a5b"/><path d="M200 214q20-18 66-14v24h-70z" fill="#567b48"/>
-<path d="M42 262q60-22 96 12 34 34 126 22v60H42z" fill="#f4cf9b"/><path d="M42 278q56-16 88 12 40 34 134 22v44H42z" fill="#8bab63"/>
-<path d="M36 352L176 236l22 0-60 116z" fill="#f7f1ea"/><path d="M36 352L176 236l6 0L70 352z" fill="#d3c2ba"/><path d="M176 236l8-26 14 0 0 26z" fill="#ff7a5c"/></g>
-<path d="M66 128q4-60 62-72" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".55"/></svg>`;
+const TABS = ['today', 'diary', 'recap', 'world'];
+const tab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'today';
 
 function render() {
-  const now = Date.now(), years = yearDumps(photos);
-  const status = where || (tracker.locationOn ? '' : `Home: ${countryName(tracker.home)}`);
-  $('home').innerHTML = `
-    ${problem ? `<p class="problem" role="alert">${esc(problem)}</p>` : ''}
-    <div class="status"><span role="status">${esc(status)}</span><button id="check" ${checking ? 'disabled' : ''}>${tracker.locationOn ? 'Check again' : 'Turn on location'}</button></div>
-    ${tracker.waiting.map(p => `<section class="landed"><div class="flag">${flag(p.code)}</div>
-      <h2>You've landed in ${esc(countryName(p.code))}</h2><p>${esc(delayText(p.at, now)) === 'Taken on time' ? 'Just now' : `Arrived ${niceDate(p.at)}`}. Take a photo of wherever you are.</p>
-      <button class="big" data-take="${esc(p.id)}">Take your photo</button><button class="link" data-skip="${esc(p.id)}">Skip this one</button></section>`).join('')}
-    ${!photos.length && !tracker.waiting.length ? `<section class="hero">${plane}<h2>Your trips start here</h2>
-      <p>Open Passport Diary when you reach a new country and it will ask you for one photo.</p>
-      <div><button class="big" data-samples>See it with sample trips</button><button class="big quiet" data-settings>Pretend to land somewhere</button></div></section>` : ''}
-    ${years.map(d => { const days = daysUntilOpen(d.year, now); return `<section class="year"><div><h2>${d.year}</h2><p>${totals(d)}</p></div>
-      <button class="big" data-play="${d.year}">${days ? 'Preview your year dump' : 'Play your year dump'}</button>
-      ${days ? `<p class="small">Opens in ${plural(days, 'day', 'days')}, on 31 December. The early preview is for the demo.</p>` : ''}
-      <div class="grid">${[...d.photos].reverse().map(p => `<button class="tile" data-open="${esc(p.id)}" aria-label="${esc(countryName(p.code))}, ${niceDate(p.at)}">
-        <img src="${photoUrl(p)}" alt="">${p.sample ? '<span class="tag">Sample</span>' : ''}${stamp(p)}</button>`).join('')}</div></section>`; }).join('')}`;
-  $('samples').textContent = photos.some(p => p.sample) ? 'Reset sample trips' : 'Add five sample trips';
-  $('clear-samples').hidden = !photos.some(p => p.sample);
+  const now = tab();
+  for (const t of TABS) $(t).hidden = t !== now;
+  for (const a of document.querySelectorAll('nav a')) a.hash === '#' + now ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  ({ today: renderToday, diary: renderDiary, recap: renderRecap, world: renderWorld })[now]();
+  $('clear-row').hidden = !data.state.trips.some(t => t.demo);
+}
+addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+const go = t => { if (tab() === t) render(); else location.hash = t; };
+
+// Today
+
+const view = `<svg viewBox="0 0 400 230" role="img" aria-label="A coastline seen from a plane" stroke="none"><defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f9be0"/><stop offset="1" stop-color="#d9f0fb"/></linearGradient></defs>
+<g stroke="none"><path fill="url(#g1)" d="M0 0h400v140H0z"/><circle cx="318" cy="52" r="20" fill="#fff6d8"/><path fill="#fff" opacity=".9" d="M40 82q18-24 44-10 18-22 42-2 26-4 30 18H34z"/>
+<path fill="#1484b8" d="M0 122h400v108H0z"/><path fill="#5bb8c9" d="M150 230q30-54 118-58t132-34v92z"/><path fill="#f6dca6" d="M184 230q30-40 104-44t112-34v78z"/><path fill="#64a860" d="M222 230q30-28 88-30t90-34v64z"/><path fill="#3f8a4c" d="M290 230q40-20 110-36v36z"/><path fill="#86a5a0" d="M250 122q40-26 80-14 34-14 70 0v14z"/>
+<path fill="#f4f6f8" d="M0 214L206 96l20 2L96 230H0z"/><path fill="#cfd6dd" d="M0 214L206 96l7 1L30 230H0z"/><path fill="#ff453a" d="M206 96l10-26 14 1-4 27z"/></g></svg>`;
+
+function renderToday() {
+  const now = Date.now(), trip = activeTrip(data.state), s = data.state;
+  const top = `<div class="top"><h1>Today</h1><button class="gear" data-do="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button></div>
+    ${problem ? `<p class="problem" role="alert">${esc(problem)}</p>` : ''}`;
+  const place = `<ul class="list"><li><button class="row" data-do="check" ${checking ? 'disabled' : ''}><span>${s.locationOn ? 'Check my country' : 'Turn on location'}<small role="status">${esc(where || (s.locationOn ? 'Checked each time you open the app' : 'So the app knows when you land'))}</small></span><span class="chev"></span></button></li></ul>`;
+  if (!trip) {
+    $('today').innerHTML = `${top}<div class="card welcome">${view}<div><h2>Your next trip starts when you land</h2>
+      <p class="dim">Reach a new country and you'll have ${WINDOW_HOURS} hours to take a photo. The window opens again at the same time each day you're there.</p>
+      <button class="big" data-do="demo">Try a demo trip</button></div></div>${place}`;
+    return;
+  }
+  const w = windowAt(trip, now), photo = photoOnDay(trip, data.photos, w.day), left = w.closes - now;
+  const round = 2 * Math.PI * 92, part = Math.max(0.004, left / (WINDOW_HOURS * 36e5));
+  const next = `Your next photo opens ${dayWord(w.next)} at ${clock(w.next)}`;
+  let middle;
+  if (photo) {
+    middle = `<button class="photo" data-open="${esc(photo.id)}" aria-label="Open today's photo"><img src="${photoUrl(photo)}" alt="">${photo.selfie ? `<img class="selfie" src="${photoUrl(photo, 'selfie')}" alt="">` : ''}</button><div><h2>Day ${w.day} is done</h2><p class="dim">${next}.</p></div>`;
+  } else if (w.open) {
+    middle = `<div class="ring" role="timer" aria-label="${timeLeft(left)} left"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="track" cx="100" cy="100" r="92"/><circle class="left" cx="100" cy="100" r="92" stroke-dasharray="${part * round} ${round}"/></svg><div><b>${timeLeft(left)}</b><span>left today</span></div></div>
+      <p class="dim">Take one photo before ${clock(w.closes)}${dayWord(w.closes) === 'today' ? '' : ' ' + dayWord(w.closes)}.</p>
+      <label for="file-main" class="big" tabindex="0" role="button">Take today's photo</label><label for="file-library" class="plain" tabindex="0" role="button">Choose from library</label>`;
+  } else {
+    middle = `<div class="ring"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="track" cx="100" cy="100" r="92"/></svg><div><b class="off">Closed</b><span>day ${w.day} missed</span></div></div><p class="dim">${next}.</p>`;
+  }
+  const days = Array.from({ length: w.day }, (_, i) => i + 1).slice(-30).map(d => {
+    const p = photoOnDay(trip, data.photos, d);
+    return `<div class="${d === w.day ? 'today' : ''}"><i>${p ? `<img src="${photoUrl(p)}" alt="Photo taken">` : d === w.day && w.open ? '' : '<span aria-label="Missed">–</span>'}</i>Day ${d}</div>`;
+  }).join('');
+  const mine = data.photos.some(p => p.tripId === trip.id);
+  $('today').innerHTML = `${top}<div class="card now"><div><h2>${flag(trip.code)} ${esc(countryName(trip.code))}</h2><p class="dim">Day ${w.day}${trip.demo ? ', demo trip' : ''}</p></div>${middle}</div>
+    ${w.day > 1 ? `<div class="card"><h2>This trip</h2><div class="days" id="days">${days}</div></div>` : ''}
+    <ul class="list"><li><button class="row" data-do="landing"><span>Landed</span><span class="end chev">${shortDate(trip.landedAt)}, ${clock(trip.landedAt)}</span></button></li>
+    ${trip.demo ? '<li><button class="row tint" data-do="skip">Skip ahead 8 hours</button></li><li><button class="row red" data-do="end">End demo trip</button></li>'
+      : mine ? '' : '<li><button class="row red" data-do="passing">Just passing through</button></li>'}</ul>
+    ${trip.demo ? '' : place}`;
+  if ($('days')) $('days').scrollLeft = 1e6;
 }
 
-$('home').addEventListener('click', async e => {
-  const b = e.target.closest('button');
+$('today').addEventListener('click', async e => {
+  const b = e.target.closest('button'), trip = activeTrip(data.state);
   if (!b) return;
-  if (b.id === 'check') checkCountry();
-  else if (b.dataset.take) openCapture(tracker.waiting.find(p => p.id === b.dataset.take));
-  else if (b.dataset.skip) { tracker.waiting = tracker.waiting.filter(p => p.id !== b.dataset.skip); await saveState(); render(); }
-  else if (b.dataset.open) openDetail(photos.find(p => p.id === b.dataset.open));
-  else if (b.dataset.play) playDump(yearDumps(photos).find(d => d.year === +b.dataset.play));
-  else if ('samples' in b.dataset) addSamples();
-  else if ('settings' in b.dataset) $('settings').showModal();
+  if (b.dataset.open) return openDetail(data.photos.find(p => p.id === b.dataset.open));
+  const act = b.dataset.do;
+  if (act === 'settings') $('settings').showModal();
+  if (act === 'check') checkCountry();
+  if (act === 'demo') { startDemo(data.state, 'ES', Date.now(), newId()); await save(); render(); }
+  if (act === 'landing') openLanding(trip);
+  if (act === 'skip') {
+    const mine = data.photos.filter(p => p.tripId === trip.id);
+    skipAhead(trip, mine, 8);
+    await save(store => mine.forEach(p => store.put(p))); render();
+  }
+  if (act === 'end') { trip.endedAt = Date.now(); await save(); render(); }
+  if (act === 'passing') { data.state.trips = data.state.trips.filter(t => t !== trip); await save(); render(); }
 });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('label[role=button]')) { e.preventDefault(); e.target.click(); } });
+
+function openLanding(trip) {
+  const d = new Date(trip.landedAt - new Date(trip.landedAt).getTimezoneOffset() * 60000);
+  $('landing-time').value = d.toISOString().slice(0, 16);
+  $('landing-problem').textContent = '';
+  $('landing').showModal();
+  $('landing-save').onclick = async () => {
+    const at = new Date($('landing-time').value).getTime();
+    if (!at) $('landing-problem').textContent = 'Choose a date and time.';
+    else if (at > Date.now()) $('landing-problem').textContent = "The landing time can't be in the future.";
+    else { trip.landedAt = at; await save(); $('landing').close(); render(); }
+  };
+}
 
 document.addEventListener('click', e => { if (e.target.closest('[data-close]')) e.target.closest('dialog').close(); });
 
 // Taking a photo
 
-let prompt = null, shots = {}, previews = [];
-
-function openCapture(p) {
-  prompt = p; shots = {};
-  $('capture-title').textContent = `${countryName(p.code)} ${flag(p.code)}`;
-  $('caption').value = ''; $('capture-problem').textContent = '';
-  showShots();
-  $('capture').showModal();
-}
+let shots = null, previews = [];
 
 function showShots() {
   previews.forEach(URL.revokeObjectURL);
   previews = [shots.photo, shots.selfie].filter(Boolean).map(b => URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })));
-  const has = !!shots.photo;
-  $('shot').hidden = $('caption-label').hidden = $('save').hidden = $('take-selfie').hidden = !has;
-  $('shot-hint').hidden = has;
-  $('shot').innerHTML = has ? `<img src="${previews[0]}" alt="Your photo">${shots.selfie ? `<img class="selfie" src="${previews[1]}" alt="Your selfie">` : ''}` : '';
-  $('take-main').className = has ? 'link file' : 'big file';
-  $('take-main').firstElementChild.textContent = has ? 'Retake photo' : 'Take your photo';
-  $('take-selfie').firstElementChild.textContent = shots.selfie ? 'Retake selfie' : 'Add a selfie';
+  $('shot').innerHTML = `<img src="${previews[0]}" alt="Your photo">${shots.selfie ? `<img class="selfie" src="${previews[1]}" alt="Your selfie">` : ''}`;
+  $('selfie-label').textContent = shots.selfie ? 'Retake selfie' : 'Add a selfie';
 }
 
 for (const [id, part] of [['file-main', 'photo'], ['file-library', 'photo'], ['file-selfie', 'selfie']]) {
   $(id).addEventListener('change', async e => {
-    const file = e.target.files[0];
+    const file = e.target.files[0], open = $('capture').open, trip = activeTrip(data.state);
     e.target.value = '';
-    if (!file) return;
-    const asked = prompt;
+    if (!file || (!trip && !open)) return;
     try {
-      const data = await shrink(file);
-      if (prompt !== asked) return;
-      shots[part] = data;
+      const picture = await shrink(file);
+      if (!open) {
+        // The day counts from when you opened the camera, so running over by a moment is fine.
+        shots = { tripId: trip.id, code: trip.code, demo: trip.demo, at: file.lastModified > trip.landedAt && id === 'file-main' ? Math.min(Date.now(), file.lastModified) : Date.now() };
+        $('caption').value = '';
+        $('capture-title').textContent = `${countryName(trip.code)}, day ${windowAt(trip, Date.now()).day}`;
+      }
+      shots[part] = picture;
       $('capture-problem').textContent = '';
       showShots();
-    } catch { $('capture-problem').textContent = "That photo couldn't be opened. Try another one."; }
+      if (!open) $('capture').showModal();
+    } catch {
+      const message = "That photo couldn't be opened. Try another one.";
+      if (open) $('capture-problem').textContent = message; else { problem = message; renderToday(); }
+    }
   });
 }
 
@@ -212,34 +190,45 @@ $('save').addEventListener('click', async () => {
   const button = $('save');
   if (button.disabled) return;
   button.disabled = true;
-  const photo = { id: newId(), code: prompt.code, at: Date.now(), arrived: prompt.at, caption: $('caption').value.trim(), photo: shots.photo, selfie: shots.selfie || null, sample: false };
-  const before = tracker.waiting;
-  tracker.waiting = before.filter(p => p.id !== prompt.id);
+  const photo = { id: newId(), tripId: shots.tripId, code: shots.code, at: shots.at, caption: $('caption').value.trim(), photo: shots.photo, selfie: shots.selfie || null, sample: shots.demo };
   try {
     await write(store => store.put(photo));
-    photos.push(photo);
+    data.photos.push(photo);
     navigator.storage?.persist?.().catch(() => {});
     $('capture').close();
     render();
-  } catch {
-    tracker.waiting = before;
-    $('capture-problem').textContent = "Your photo couldn't be saved. Your phone may be low on space.";
-  } finally { button.disabled = false; }
+  } catch { $('capture-problem').textContent = "Your photo couldn't be saved. Your phone may be low on space."; }
+  button.disabled = false;
 });
 
-// One photo
+// Diary
+
+const tile = (p, extra = '', on = false) => `<button class="tile${on ? ' on' : ''}" data-open="${esc(p.id)}" aria-label="${esc(countryName(p.code))}, ${longDate(p.at)}${on ? ', chosen' : ''}"><img src="${photoUrl(p)}" alt="">${extra}</button>`;
+
+function renderDiary() {
+  const years = yearsOf(data.photos, data.state.covers);
+  $('diary').innerHTML = `<div class="top"><h1>Diary</h1></div>${years.length ? '' : `<div class="card"><h2>No photos yet</h2><p class="dim">Each day's photo lands here, grouped by country.</p><button class="big soft" data-samples>Add a sample year</button></div>`}
+    ${years.map(y => `<h2>${y.year}</h2>${[...y.countries].reverse().map(c => `<div class="head"><h3>${flag(c.code)} ${esc(countryName(c.code))}</h3><span class="dim">${plural(c.photos.length, 'photo')}</span></div>
+      <div class="grid">${c.photos.map(p => tile(p, `<span>${shortDate(p.at)}</span>`)).join('')}</div>`).join('')}`).join('')}
+    ${data.photos.some(p => p.sample) ? '<p class="note">Includes demo photos. Remove them in Settings on the Today tab.</p>' : ''}`;
+}
+$('diary').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b?.dataset.open) openDetail(data.photos.find(p => p.id === b.dataset.open));
+  if (b && 'samples' in b.dataset) addSamples();
+});
 
 function openDetail(p) {
-  $('detail').innerHTML = `<div class="bar"><h2>${esc(countryName(p.code))}</h2><button class="round" data-close aria-label="Close">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  const trip = data.state.trips.find(t => t.id === p.tripId);
+  $('detail').innerHTML = `<header><span></span><h2>${esc(countryName(p.code))}</h2><button data-close class="strong">Done</button></header>
     <div class="photo"><img src="${photoUrl(p)}" alt="${esc(p.caption || countryName(p.code))}">${p.selfie ? `<img class="selfie" src="${photoUrl(p, 'selfie')}" alt="Your selfie">` : ''}</div>
-    ${p.caption ? `<h3>${esc(p.caption)}</h3>` : ''}<p>${niceDate(p.at)}. ${delayText(p.arrived, p.at)}.</p>
-    <button class="link" id="delete">Delete photo</button>`;
+    <ul class="list">${p.caption ? `<li><div class="row" id="detail-caption">${esc(p.caption)}</div></li>` : ''}<li><div class="row"><span>${longDate(p.at)}</span><span class="end">${trip ? `Day ${windowAt(trip, p.at).day}, ` : ''}${clock(p.at)}</span></div></li></ul>
+    <ul class="list"><li><button class="row red" id="delete">Delete photo</button></li></ul>`;
   $('delete').onclick = async e => {
     if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to delete it for good'; return; }
     try {
       await write(store => store.delete(p.id));
-      photos = photos.filter(x => x.id !== p.id);
+      data.photos = data.photos.filter(x => x.id !== p.id);
       forgetUrls(p);
       $('detail').close(); render();
     } catch { e.target.textContent = "Couldn't delete it. Tap to try again"; }
@@ -247,121 +236,213 @@ function openDetail(p) {
   $('detail').showModal();
 }
 
-// Year dump
+// Recap
 
-let timer = 0, dump = null, page = 0, poster = null;
+let recapYear = null, format = null, made = null, making = 0;
 
-async function playDump(d) {
-  dump = d; page = 0; poster = null;
-  $('dump').showModal();
-  showPage();
-  try {
-    // The poster holds nine photos, spread evenly across the year.
-    const count = Math.min(9, d.photos.length);
-    const chosen = Array.from({ length: count }, (_, i) => d.photos[Math.floor(i * d.photos.length / count)]);
-    const images = await Promise.all(chosen.map(async p => ({ img: await loadImage(photoUrl(p)), flag: flag(p.code) })));
-    await document.fonts.load('900 100px Gabarito');
-    const canvas = drawPoster(d.year, totals(d), images);
-    const file = new File([await toJpeg(canvas)], `passport-diary-${d.year}.jpg`, { type: 'image/jpeg' });
-    if (dump !== d) return;
-    poster = { file, url: URL.createObjectURL(file) };
-    if (page === d.photos.length + 1) showPage();
-  } catch { if (dump === d) { poster = { failed: true }; if (page === d.photos.length + 1) showPage(); } }
-}
-
-function showPage() {
-  clearTimeout(timer);
-  const last = dump.photos.length + 1;
-  let slide;
-  if (page === 0) {
-    slide = `<div class="slide intro"><strong>${dump.year}</strong><b>${totals(dump)}</b><span>${dump.countries.map(flag).join(' ')}</span></div>`;
-  } else if (page < last) {
-    const p = dump.photos[page - 1];
-    slide = `<div class="slide"><img class="full" src="${photoUrl(p)}" alt="${esc(p.caption || countryName(p.code))}"><div class="words">
-      ${p.selfie ? `<img class="selfie" src="${photoUrl(p, 'selfie')}" alt="Your selfie">` : ''}${stamp(p)}${p.caption ? `<p>${esc(p.caption)}</p>` : ''}</div></div>`;
-  } else {
-    const canShare = poster?.file && navigator.canShare?.({ files: [poster.file] });
-    slide = `<div class="slide end">${poster?.url ? `<img src="${poster.url}" alt="Poster of your ${dump.year} trips">` : `<p>${poster?.failed ? "The poster couldn't be made." : 'Making your poster…'}</p>`}
-      ${canShare ? '<button class="big" id="share">Share or save the poster</button>' : poster?.url ? '<p class="small">Press and hold the poster to save it.</p>' : ''}
-      <button class="link" id="again">Watch again</button></div>`;
+function renderRecap() {
+  const years = yearsOf(data.photos, data.state.covers);
+  const y = years.find(x => x.year === recapYear) || years[0];
+  if (!y) {
+    $('recap').innerHTML = `<div class="top"><h1>Recap</h1></div><div class="card"><h2>Your year goes here</h2><p class="dim">On 31 December, pick a format and share your countries to Instagram.</p><button class="big soft" data-samples>Add a sample year</button></div>`;
+    return;
   }
-  $('dump').innerHTML = `<div class="stage"><div class="bars">${Array.from({ length: last + 1 }, (_, i) => `<i class="${i < page ? 'done' : i === page ? (page === last ? 'done' : 'now') : ''}"></i>`).join('')}</div>
-    ${slide}${page < last ? '<button class="tap" aria-label="Previous"></button><button class="tap next" aria-label="Next"></button>' : ''}
-    <button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
-  if (page < last) timer = setTimeout(() => turn(1), 4000);
+  recapYear = y.year;
+  const days = daysUntilOpen(y.year, Date.now()), options = formatsFor(y.countries.length);
+  if (!options.includes(format)) format = options[0];
+  $('recap').innerHTML = `<div class="top"><h1>Recap</h1>${years.length > 1 ? `<select id="recap-year" class="tint" aria-label="Year">${years.map(x => `<option ${x === y ? 'selected' : ''}>${x.year}</option>`).join('')}</select>` : ''}</div>
+    <div class="card"><div><h2>${y.year}: ${countries(y.countries.length)}, ${plural(y.photos.length, 'photo')}</h2>${days ? `<p class="dim">Opens in ${plural(days, 'day')}. You're seeing it early because this is a demo.</p>` : ''}</div><button class="big soft" data-play>Play your year</button></div>
+    <div class="card"><div><h2>Your photos</h2><p class="dim">One for each country. Tap to change it.</p></div>
+      <div class="strip">${y.countries.map(c => `<button data-cover="${esc(c.code)}"><span class="tile"><img src="${photoUrl(c.cover)}" alt=""></span>${esc(countryName(c.code))}<br><span class="dim">${c.photos.length > 1 ? `1 of ${c.photos.length}` : 'Only photo'}</span></button>`).join('')}</div></div>
+    <div class="card"><div><h2>Pick a format</h2><p class="dim">These suit ${countries(y.countries.length)}.</p></div>
+      <div class="formats">${options.map((f, i) => `<button data-format="${f}" aria-pressed="${f === format}"><span data-preview="${f}"></span><span>${FORMATS[f].name}<small>${i ? '' : 'Best fit'}</small></span></button>`).join('')}</div></div>
+    <div class="card" id="result"></div>`;
+  makePictures(y, options);
 }
 
-function turn(by) {
-  const to = Math.max(0, Math.min(dump.photos.length + 1, page + by));
-  if (to !== page) { page = to; showPage(); }
+async function makePictures(y, options) {
+  const turn = ++making;
+  showResult(null);
+  try {
+    const list = await Promise.all(y.countries.map(async c => ({ name: countryName(c.code), flag: flag(c.code), img: await loadImage(photoUrl(c.cover)) })));
+    if (turn !== making) return;
+    const d = { year: y.year, countries: list, photoCount: y.photos.length };
+    for (const f of options) {
+      const canvas = FORMATS[f].draw(d, 0.3, true)[0];
+      if (f === 'carousel') canvas.className = 'stack';
+      document.querySelector(`[data-preview="${f}"]`)?.replaceChildren(canvas);
+    }
+    const files = [];
+    for (const canvas of FORMATS[format].draw(d)) {
+      files.push(new File([await toBlob(canvas)], `passport-diary-${y.year}-${files.length + 1}.jpg`, { type: 'image/jpeg' }));
+      if (turn !== making) return;
+    }
+    showResult(files);
+  } catch { if (turn === making) showResult(null, true); }
 }
 
-$('dump').addEventListener('click', e => {
+function showResult(files, failed = false) {
+  made?.urls.forEach(URL.revokeObjectURL);
+  made = files && { files, urls: files.map(f => URL.createObjectURL(f)) };
+  if (!$('result')) return;
+  const share = files && navigator.canShare?.({ files }), many = files?.length > 1;
+  $('result').innerHTML = `<div><h2>${FORMATS[format].name}</h2><p class="dim">${FORMATS[format].about}${many ? `, ${files.length} pictures` : ''}</p></div>
+    ${files ? `<div class="sheets">${made.urls.map((u, i) => `<img src="${u}" alt="Picture ${i + 1} of your ${recapYear} post">`).join('')}</div>` : `<p>${failed ? "The pictures couldn't be made. Pick the format again to retry." : 'Making your pictures…'}</p>`}
+    ${!files ? '' : share ? `<button class="big" id="share">Share to Instagram</button><p class="dim">Choose Instagram in the share menu. ${many ? "If it won't take them all, tap Save Images there and pick them in Instagram." : "If it isn't listed, save the picture and post it from Instagram."}</p>`
+      : `<p class="dim">Press and hold ${many ? 'each picture' : 'the picture'} to save it, then post it in Instagram.</p>`}`;
+}
+
+$('recap').addEventListener('change', e => { if (e.target.id === 'recap-year') { recapYear = +e.target.value; format = null; renderRecap(); } });
+$('recap').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.classList.contains('tap')) turn(b.classList.contains('next') ? 1 : -1);
-  if (b.id === 'again') { page = 0; showPage(); }
-  if (b.id === 'share') navigator.share({ files: [poster.file], title: `My ${dump.year} travels` }).catch(() => {});
+  const y = yearsOf(data.photos, data.state.covers).find(x => x.year === recapYear);
+  if ('samples' in b.dataset) addSamples();
+  if ('play' in b.dataset) playYear(y);
+  if (b.id === 'share') navigator.share({ files: made.files }).catch(() => {});
+  if (b.dataset.cover) openCover(y.countries.find(c => c.code === b.dataset.cover));
+  if (b.dataset.format) {
+    format = b.dataset.format;
+    for (const f of document.querySelectorAll('[data-format]')) f.setAttribute('aria-pressed', f === b);
+    makePictures(y, formatsFor(y.countries.length));
+  }
 });
-$('dump').addEventListener('keydown', e => {
-  if (e.key === 'ArrowRight') turn(1);
-  if (e.key === 'ArrowLeft') turn(-1);
+
+function openCover(c) {
+  $('cover-title').textContent = countryName(c.code);
+  $('cover-grid').innerHTML = c.photos.map(p => tile(p, `<span>${shortDate(p.at)}</span>`, p === c.cover)).join('');
+  if (!$('cover').open) $('cover').showModal();
+}
+$('cover-grid').addEventListener('click', async e => {
+  const p = data.photos.find(x => x.id === e.target.closest('button')?.dataset.open);
+  if (!p) return;
+  data.state.covers[`${recapYear}-${p.code}`] = p.id;
+  await save();
+  openCover(yearsOf(data.photos, data.state.covers).find(x => x.year === recapYear).countries.find(c => c.code === p.code));
+  renderRecap();
 });
-$('dump').addEventListener('close', () => {
+
+let timer = 0, playing = null, slide = 0;
+function playYear(y) { playing = y; slide = 0; $('play').showModal(); showSlide(); }
+function showSlide() {
   clearTimeout(timer);
-  if (poster?.url) URL.revokeObjectURL(poster.url);
-  dump = null; $('dump').innerHTML = '';
+  const last = playing.photos.length + 1, p = playing.photos[slide - 1];
+  const inner = slide === 0 ? `<div class="slide intro"><strong>${playing.year}</strong><p>${countries(playing.countries.length)}, ${plural(playing.photos.length, 'photo')}</p><span>${playing.countries.map(c => flag(c.code)).join(' ')}</span></div>`
+    : slide === last ? `<div class="slide intro"><h1>That was ${playing.year}</h1><p>Now turn it into a post.</p><br><button class="big" data-close>Pick a format</button><button class="plain" id="again">Watch again</button></div>`
+    : `<div class="slide"><img src="${photoUrl(p)}" alt=""><div class="words">${p.selfie ? `<img class="selfie" src="${photoUrl(p, 'selfie')}" alt="Your selfie">` : ''}<b>${flag(p.code)} ${esc(countryName(p.code))}</b><span>${longDate(p.at)}</span>${p.caption ? `<span>${esc(p.caption)}</span>` : ''}</div></div>`;
+  $('play').innerHTML = `<div class="stage"><div class="bars">${Array.from({ length: last + 1 }, (_, i) => `<i class="${i < slide || slide === last ? 'done' : i === slide ? 'on' : ''}"></i>`).join('')}</div>${inner}
+    ${slide < last ? '<button class="tap" aria-label="Previous"></button><button class="tap next" aria-label="Next"></button>' : ''}<button class="gear" data-close aria-label="Close">${cross}</button></div>`;
+  if (slide < last) timer = setTimeout(() => turnSlide(1), 4000);
+}
+function turnSlide(by) {
+  const to = Math.max(0, Math.min(playing.photos.length + 1, slide + by));
+  if (to !== slide) { slide = to; showSlide(); }
+}
+$('play').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b?.classList.contains('tap')) turnSlide(b.classList.contains('next') ? 1 : -1);
+  if (b?.id === 'again') { slide = 0; showSlide(); }
+});
+$('play').addEventListener('keydown', e => { if (e.key === 'ArrowRight') turnSlide(1); if (e.key === 'ArrowLeft') turnSlide(-1); });
+$('play').addEventListener('close', () => { clearTimeout(timer); playing = null; $('play').innerHTML = ''; });
+
+// World
+
+function renderWorld() {
+  const c = completion(data.state), first = {};
+  for (const t of data.state.trips) first[t.code] = Math.min(first[t.code] ?? Infinity, t.landedAt);
+  const list = [...c.visited].sort((a, b) => (b === data.state.home) - (a === data.state.home) || (first[b] ?? 0) - (first[a] ?? 0) || countryName(a).localeCompare(countryName(b)));
+  $('world').innerHTML = `<div class="top"><h1>World completion</h1></div>
+    <div class="card"><div class="score"><b>${c.percent.toFixed(c.percent > 0 && c.percent < 10 ? 1 : 0)}%</b><span class="dim">${c.have} of ${c.total} countries</span></div><canvas id="map" role="img" aria-label="World map with the countries you've visited filled in"></canvas></div>
+    <button class="big soft" id="add-places">Add countries you've visited</button>
+    <h3>Continents</h3><ul class="list">${c.continents.map(k => `<li><div class="bar-row"><div><span>${k.name}</span><span class="dim">${k.have} of ${k.total}</span></div><div class="meter"><i style="width:${k.have / k.total * 100}%"></i></div></div></li>`).join('')}</ul>
+    <h3>Your countries</h3><ul class="list">${list.map(code => `<li><div class="row"><span>${flag(code)} ${esc(countryName(code))}</span><span class="end">${code === data.state.home ? 'Home' : first[code] ? show(first[code], { month: 'short', year: 'numeric' }) : 'Added'}</span></div></li>`).join('')}</ul>
+    <p class="note">The 195 are the members of the United Nations, plus Vatican City and Palestine.${c.territories.length ? ` ${c.territories.map(countryName).map(esc).join(', ')} ${c.territories.length === 1 ? "isn't" : "aren't"} on that list, so ${c.territories.length === 1 ? "it's" : "they're"} shown but not counted.` : ''}${data.state.trips.some(t => t.demo) ? ' Demo trips are included until you remove them.' : ''}</p>`;
+  paintMap();
+}
+async function paintMap() {
+  try {
+    const rings = await borders();
+    if (!$('map')) return;
+    const css = getComputedStyle($('map')), pick = name => { $('map').style.color = `var(${name})`; return css.color; };
+    drawMap($('map'), rings, completion(data.state).visited, { land: pick('--land'), tint: pick('--tint'), card: pick('--card') });
+  } catch { $('map')?.replaceWith(Object.assign(document.createElement('p'), { className: 'dim', textContent: "The map couldn't load. Check your connection." })); }
+}
+const repaint = () => { if (tab() === 'world') paintMap(); };
+addEventListener('resize', repaint);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint);
+const themeWatch = new MutationObserver(repaint);
+themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+const EXTRA = 'AW AI AX BM BQ CK CW KY FK FO GG GI GP GL GF GU HK IM JE XK MO MF MP MS MQ YT NC NU PN PR PF RE SH SX TC TW VG VI'.split(' ');
+const CODES = [...Object.values(CONTINENTS).flat(), ...EXTRA].sort((a, b) => countryName(a).localeCompare(countryName(b), 'en-GB'));
+
+function renderPlaces() {
+  const q = $('places-search').value.trim().toLowerCase(), { visited } = completion(data.state);
+  const fixed = new Set([data.state.home, ...data.state.trips.map(t => t.code)]);
+  const found = CODES.filter(c => countryName(c).toLowerCase().includes(q));
+  $('places-list').innerHTML = found.map(c => `<li><button class="row" data-code="${c}" aria-pressed="${visited.has(c)}" ${fixed.has(c) ? 'disabled' : ''}><span>${flag(c)} ${esc(countryName(c))}</span>${visited.has(c) ? '<span class="tick"></span>' : ''}</button></li>`).join('') || '<li><div class="row dim">No match</div></li>';
+}
+$('world').addEventListener('click', e => { if (e.target.id === 'add-places') { $('places-search').value = ''; renderPlaces(); $('places').showModal(); } });
+$('places-search').addEventListener('input', renderPlaces);
+$('places-list').addEventListener('click', async e => {
+  const code = e.target.closest('button')?.dataset.code, s = data.state;
+  if (!code) return;
+  s.visited = s.visited.includes(code) ? s.visited.filter(c => c !== code) : [...s.visited, code];
+  await save(); renderPlaces();
+  document.querySelector(`[data-code="${code}"]`)?.focus();
+  renderWorld();
 });
 
 // Demo and settings
 
 async function addSamples() {
-  const year = new Date().getFullYear();
-  const trips = [['ES', 1, 14, 'Off the plane, straight to the beach', 'beach'], ['IT', 3, 9, 'Hills for days', 'hills'], ['NO', 5, 21, 'Still light at midnight', 'fjord'],
-    ['GR', 7, 3, 'First swim of the trip', 'island'], ['CH', 9, 18, 'Worth the early train', 'peaks']];
+  const year = new Date().getFullYear(), s = data.state;
+  const trips = [['ES', 1, 14, [['beach', 'Off the plane, straight to the beach'], ['beach', 'Same spot, better light']]], ['IT', 3, 9, [['hills', 'Hills for days'], ['hills', 'Took the long way back']]],
+    ['NO', 5, 21, [['fjord', 'Still light at midnight']]], ['GR', 7, 3, [['island', 'First swim of the trip'], ['island', 'Last one before the ferry']]], ['CH', 9, 18, [['peaks', 'Worth the early train']]]];
+  const madeTrips = [], madePhotos = [];
   try {
-    const made = [];
-    for (const [code, month, day, caption, scene] of trips) {
-      const at = new Date(year, month, day, 15, 20).getTime();
-      made.push({ id: newId(), code, at, arrived: at - day * 60000, caption, photo: await toJpeg(drawScene(scene)), selfie: null, sample: true });
+    for (const [code, month, day, shotsOf] of trips) {
+      const landedAt = new Date(year, month, day, 11, 40).getTime();
+      const trip = { id: 'sample-' + newId(), code, landedAt, endedAt: new Date(year, month, day + 3, 9).getTime(), demo: true };
+      madeTrips.push(trip);
+      for (const [i, [scene, caption]] of shotsOf.entries()) {
+        madePhotos.push({ id: newId(), tripId: trip.id, code, at: new Date(year, month, day + i, 15 + i * 3, 20).getTime(), caption, photo: await toJpeg(drawScene(scene, i > 0)), selfie: null, sample: true });
+      }
     }
-    const old = photos.filter(p => p.sample);
-    await write(store => { old.forEach(p => store.delete(p.id)); made.forEach(p => store.put(p)); });
+    const old = data.photos.filter(p => p.tripId.startsWith('sample-')), oldTrips = s.trips;
+    s.trips = [...madeTrips, ...s.trips.filter(t => !t.id.startsWith('sample-'))];
+    try { await write(store => { old.forEach(p => store.delete(p.id)); madePhotos.forEach(p => store.put(p)); }); } catch (e) { s.trips = oldTrips; throw e; }
     old.forEach(forgetUrls);
-    photos = [...photos.filter(p => !p.sample), ...made];
-  } catch { problem = "The sample trips couldn't be added."; }
-  $('settings').close(); render(); scrollTo(0, 0);
+    data.photos = [...data.photos.filter(p => !old.includes(p)), ...madePhotos];
+    problem = '';
+  } catch { problem = "The sample year couldn't be added."; }
+  $('settings').close();
+  render();
 }
 
-$('open-settings').onclick = () => $('settings').showModal();
-$('samples').onclick = addSamples;
-$('clear-samples').onclick = async () => {
-  const old = photos.filter(p => p.sample);
-  try {
-    await write(store => old.forEach(p => store.delete(p.id)));
-    photos = photos.filter(p => !p.sample); old.forEach(forgetUrls);
-  } catch { problem = "The sample trips couldn't be removed."; }
+$('samples').onclick = async () => { await addSamples(); go('recap'); };
+$('clear-demo').onclick = async () => {
+  const s = data.state, demo = new Set(s.trips.filter(t => t.demo).map(t => t.id)), old = data.photos.filter(p => demo.has(p.tripId)), before = s.trips;
+  s.trips = s.trips.filter(t => !t.demo);
+  if (await save(store => old.forEach(p => store.delete(p.id)), "The demo couldn't be removed.")) {
+    data.photos = data.photos.filter(p => !demo.has(p.tripId)); old.forEach(forgetUrls);
+  } else s.trips = before;
   $('settings').close(); render();
 };
-$('land').onclick = async () => {
-  pretendArrival(tracker, $('destination').value, Date.now(), newId());
-  await saveState(); $('settings').close(); render(); scrollTo(0, 0);
-};
-$('home-country').onchange = async e => { changeHome(tracker, e.target.value); await saveState(); render(); };
+$('land').onclick = async () => { startDemo(data.state, $('destination').value, Date.now(), newId()); await save(); $('settings').close(); go('today'); scrollTo(0, 0); };
+$('home-country').onchange = async e => { data.state.home = e.target.value; await save(); render(); };
 
 // Start
 
-const CODES = 'AD AE AF AG AI AL AM AO AR AT AU AW AZ BA BB BD BE BF BG BH BI BJ BM BN BO BR BS BT BW BY BZ CA CD CF CG CH CI CL CM CN CO CR CU CV CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FM FO FR GA GB GD GE GG GH GI GL GM GN GQ GR GT GW GY HK HN HR HT HU ID IE IL IM IN IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MG MH MK ML MM MN MO MR MS MT MU MV MW MX MY MZ NA NC NE NG NI NL NO NP NR NZ OM PA PE PF PG PH PK PL PR PS PT PW PY QA RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SY SZ TC TD TG TH TJ TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WS XK YE ZA ZM ZW'.split(' ');
-const options = CODES.map(c => [c, countryName(c)]).sort((a, b) => a[1].localeCompare(b[1], 'en-GB'))
-  .map(([c, n]) => `<option value="${c}">${flag(c)} ${esc(n)}</option>`).join('');
-$('destination').innerHTML = $('home-country').innerHTML = options;
-
+$('destination').innerHTML = $('home-country').innerHTML = CODES.map(c => `<option value="${c}">${flag(c)} ${esc(countryName(c))}</option>`).join('');
 try { await openStore(); } catch { problem = "This browser isn't letting Passport Diary save, so anything you add will go when you close the page."; }
-$('home-country').value = tracker.home;
-$('destination').value = 'ES';
+$('home-country').value = data.state.home;
+$('destination').value = 'JP';
 render();
-if (tracker.locationOn) checkCountry();
+if (data.state.locationOn) checkCountry();
+setInterval(() => { if (!document.hidden && tab() === 'today' && activeTrip(data.state) && !document.querySelector('dialog[open]')) renderToday(); }, 30000);
 
 // Coming back to the app after a flight checks again.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && tracker.locationOn) checkCountry(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (data.state.locationOn) checkCountry(); else if (tab() === 'today') renderToday(); } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

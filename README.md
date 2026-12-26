@@ -1,6 +1,6 @@
 # Passport Diary
 
-A photo diary web app. It asks for a photo when you reach a new country, then plays your year back on 31 December.
+A travel photo diary web app. Landing in a new country starts a 16-hour window to take a photo, and the window opens again at the same time each day of the trip. At the end of the year you pick a photo for each country, choose a format and share it to Instagram. The World tab shows how much of the world you've visited.
 
 ## See it live
 
@@ -12,16 +12,20 @@ On an iPhone, open that link in Safari and choose Share, then Add to Home Screen
 
 ## How it works
 
-- `logic.js`: when to ask for a photo, how years are grouped, and working out the country
-- `app.js`: the screens and saving
-- `pictures.js`: the sample trips and the year poster
+- `logic.js`: the photo window, trips, year-end formats, world completion and working out the country
+- `app.js`: the screens
+- `store.js`: saving trips and photos
+- `pictures.js`: the sample pictures and the Instagram formats
+- `map.js`: the world map
 - `borders.json`: country borders from Natural Earth (public domain), rebuilt with `tools/build-borders.mjs`
 
 Your location is checked on your device and never sent anywhere. Photos are saved only in your browser and are never added to this repository.
 
 ## Known limits
 
-- A web app can only check your country while it is open. It can't send a prompt when you land.
+- A web app can only check your country while it is open. It can't send a prompt when you land, so it counts landing from when you first open it there. You can correct the time.
+- A web app can't post to Instagram by itself. It opens the phone's share menu with the pictures ready.
+- There is no sign-in yet. Trips and photos stay on one device.
 - Clearing browser data deletes the photos. Safari can also clear them after a week without a visit, unless the app is on the Home Screen.
 - The border map is simplified, so it can be wrong within a few kilometres of a land border.
 

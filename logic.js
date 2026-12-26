@@ -1,65 +1,138 @@
 // The rules of the app, with nothing about the screen in here. tests/logic.test.mjs checks them.
 
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000, DAY = 24 * HOUR;
+export const WINDOW_HOURS = 16;
 
-export function newTracker(home = 'GB') {
-  return { home, current: null, waiting: [], lastPrompted: {} };
+export function newState(home = 'GB') {
+  return { version: 2, home, current: null, trips: [], covers: {}, visited: [], locationOn: false };
 }
 
-function addPrompt(tracker, prompt) {
-  tracker.waiting = tracker.waiting.filter(p => p.code !== prompt.code);
-  tracker.waiting.push(prompt);
-  return prompt;
+// Trips and daily photo windows
+
+/** The trip shown on Today. A demo trip goes in front of a real one. */
+export function activeTrip(state) {
+  const open = state.trips.filter(t => !t.endedAt);
+  return open.findLast(t => t.demo) || open.at(-1) || null;
 }
 
-/** Records the country you're in. Returns a new prompt on a fresh arrival abroad, otherwise null. */
-export function arrive(tracker, code, now, id) {
-  if (code === tracker.current) return null;
-  tracker.current = code;
-  if (code === tracker.home) return null;
-  // Hopping back over a border within a day doesn't ask again.
-  if (now - (tracker.lastPrompted[code] ?? -Infinity) < DAY) return null;
-  tracker.lastPrompted[code] = now;
-  return addPrompt(tracker, { id, code, at: now, pretend: false });
+/** Records the country you're in. Starts a trip abroad, ends one when you leave. Returns the trip or null. */
+export function arrive(state, code, now, id) {
+  if (code === state.current) return null;
+  state.current = code;
+  for (const t of state.trips) if (!t.endedAt && !t.demo) t.endedAt = now;
+  if (code === state.home) return null;
+  // Popping over a border and back within a day carries on the same trip and the same landing time.
+  const recent = state.trips.findLast(t => t.code === code && !t.demo);
+  if (recent && now - recent.endedAt < DAY) { recent.endedAt = null; return recent; }
+  const trip = { id, code, landedAt: now, endedAt: null, demo: false };
+  state.trips.push(trip);
+  return trip;
 }
 
-/** Demo only: adds a prompt without changing the real detected country. */
-export function pretendArrival(tracker, code, now, id) {
-  return addPrompt(tracker, { id, code, at: now, pretend: true });
+/** Starts a pretend trip. Leaves real trips and the real detected country alone. */
+export function startDemo(state, code, now, id) {
+  for (const t of state.trips) if (t.demo && !t.endedAt) t.endedAt = now;
+  const trip = { id, code, landedAt: now, endedAt: null, demo: true };
+  state.trips.push(trip);
+  return trip;
 }
 
-export function changeHome(tracker, code) {
-  tracker.home = code;
-  tracker.waiting = tracker.waiting.filter(p => p.code !== code || p.pretend);
+/** Demo only: moves a trip and its photos back in time, as if the hours had passed. */
+export function skipAhead(trip, photos, hours) {
+  trip.landedAt -= hours * HOUR;
+  for (const p of photos) if (p.tripId === trip.id) p.at -= hours * HOUR;
 }
 
-/** Groups photos into years, newest year first, oldest photo first inside each. */
-export function yearDumps(photos) {
+/** Same clock time as the landing, `days` days later. Clock changes don't move it. */
+function sameTime(landedAt, days) {
+  const d = new Date(landedAt);
+  d.setDate(d.getDate() + days);
+  return d.getTime();
+}
+
+/** The photo window for this moment. Each one opens at your landing time and lasts 16 hours. */
+export function windowAt(trip, now) {
+  let n = Math.max(0, Math.floor((now - trip.landedAt) / DAY));
+  while (n > 0 && sameTime(trip.landedAt, n) > now) n--;
+  while (sameTime(trip.landedAt, n + 1) <= now) n++;
+  const opens = sameTime(trip.landedAt, n), closes = opens + WINDOW_HOURS * HOUR;
+  return { day: n + 1, opens, closes, open: now >= opens && now < closes, next: sameTime(trip.landedAt, n + 1) };
+}
+
+export function photoOnDay(trip, photos, day) {
+  return photos.find(p => p.tripId === trip.id && windowAt(trip, p.at).day === day) || null;
+}
+
+export function timeLeft(ms) {
+  const mins = Math.max(0, Math.ceil(ms / 60000));
+  return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+}
+
+// The year
+
+/** Years newest first. Each has its countries in the order visited, with the photo picked for each. */
+export function yearsOf(photos, covers = {}) {
   const years = new Map();
   for (const p of [...photos].sort((a, b) => a.at - b.at)) {
     const year = new Date(p.at).getFullYear();
     if (!years.has(year)) years.set(year, []);
     years.get(year).push(p);
   }
-  return [...years].sort((a, b) => b[0] - a[0])
-    .map(([year, list]) => ({ year, photos: list, countries: [...new Set(list.map(p => p.code))] }));
+  return [...years].sort((a, b) => b[0] - a[0]).map(([year, list]) => {
+    const countries = [...new Set(list.map(p => p.code))].map(code => {
+      const mine = list.filter(p => p.code === code);
+      return { code, photos: mine, cover: mine.find(p => p.id === covers[`${year}-${code}`]) || mine[0] };
+    });
+    return { year, photos: list, countries };
+  });
 }
 
-/** Days until 31 December of that year. Zero means the dump is open. */
+/** Days until 31 December of that year. Zero means the recap is open. */
 export function daysUntilOpen(year, now) {
   const d = new Date(now);
   const today = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
   return Math.max(0, Math.round((Date.UTC(year, 11, 31) - today) / DAY));
 }
 
-export function delayText(arrived, taken) {
-  const mins = Math.max(0, Math.floor((taken - arrived) / 60000));
-  if (mins < 2) return 'Taken on time';
-  if (mins < 60) return `Taken ${mins} min after landing`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `Taken ${hours} hr after landing`;
-  const days = Math.floor(hours / 24);
-  return `Taken ${days} day${days === 1 ? '' : 's'} after landing`;
+/** The Instagram formats that suit this many countries, best first. */
+export function formatsFor(count) {
+  if (count <= 1) return ['postcard', 'story'];
+  if (count <= 9) return ['grid', 'carousel', 'story'];
+  return ['carousel', 'grid', 'story'];
+}
+
+// World completion: the 193 members of the United Nations, plus Vatican City and Palestine.
+
+export const CONTINENTS = {
+  Europe: 'AL AD AT BY BE BA BG HR CY CZ DK EE FI FR DE GR HU IS IE IT LV LI LT LU MT MD MC ME NL MK NO PL PT RO RU SM RS SK SI ES SE CH UA GB VA',
+  Asia: 'AF AM AZ BH BD BT BN KH CN GE IN ID IR IQ IL JP JO KZ KW KG LA LB MY MV MN MM NP KP OM PK PS PH QA SA SG KR LK SY TJ TH TL TR TM AE UZ VN YE',
+  Africa: 'DZ AO BJ BW BF BI CV CM CF TD KM CG CD CI DJ EG GQ ER SZ ET GA GM GH GN GW KE LS LR LY MG MW ML MR MU MA MZ NA NE NG RW ST SN SC SL SO ZA SS SD TZ TG TN UG ZM ZW',
+  'North America': 'AG BS BB BZ CA CR CU DM DO SV GD GT HT HN JM MX NI PA KN LC VC TT US',
+  'South America': 'AR BO BR CL CO EC GY PY PE SR UY VE',
+  Oceania: 'AU FJ KI MH FM NR NZ PW PG WS SB TO TV VU'
+};
+for (const k in CONTINENTS) CONTINENTS[k] = CONTINENTS[k].split(' ');
+
+export function completion(state) {
+  const visited = new Set([state.home, ...state.visited, ...state.trips.map(t => t.code)]);
+  const continents = Object.entries(CONTINENTS).map(([name, codes]) =>
+    ({ name, total: codes.length, have: codes.filter(c => visited.has(c)).length }));
+  const total = continents.reduce((n, c) => n + c.total, 0), have = continents.reduce((n, c) => n + c.have, 0);
+  const listed = new Set(Object.values(CONTINENTS).flat());
+  return { visited, continents, total, have, percent: have / total * 100, territories: [...visited].filter(c => !listed.has(c)) };
+}
+
+/** Brings data saved by the first version up to date. Changes the photos in place. */
+export function upgrade(old, photos) {
+  if (old?.version === 2) return old;
+  const state = { ...newState(old?.home), current: old?.current ?? null, locationOn: !!old?.locationOn };
+  for (const p of photos) {
+    if (p.tripId) continue;
+    p.tripId = 'trip-' + p.id;
+    state.trips.push({ id: p.tripId, code: p.code, landedAt: p.arrived ?? p.at, endedAt: p.at, demo: !!p.sample });
+  }
+  for (const w of old?.waiting ?? []) state.trips.push({ id: w.id, code: w.code, landedAt: w.at, endedAt: null, demo: !!w.pretend });
+  return state;
 }
 
 export const flag = code => String.fromCodePoint(...[...code].map(c => 127397 + c.charCodeAt(0)));

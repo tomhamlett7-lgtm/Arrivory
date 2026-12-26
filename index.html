@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>Passport Diary</title>
-<meta name="claude:search" content="A photo diary app that asks for a picture each time you reach a new country, then plays the year back as a story-style dump. People can pretend to land somewhere, add photos and captions, and make a poster. Deep burgundy passport look with stamps. Similar to BeReal, but for holidays.">
+<meta name="claude:search" content="A travel photo diary app in the style of BeReal. Landing in a new country starts a 16-hour photo window that repeats each day of the trip. People take one photo a day, pick a favourite for each country, make a year-end Instagram post and track the share of the world's countries they've visited on a map. Looks like a built-in iPhone app, in light and dark.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Asks for a photo when you reach a new country, then plays your year back.">
-<meta name="theme-color" content="#4f0d21">
+<meta name="description" content="One photo a day, in every country you visit.">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Passport Diary">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -16,42 +17,62 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>Passport Diary</h1>
-  <button id="open-settings" class="round" aria-label="Demo and settings">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>
-  </button>
-</header>
-<main id="home"></main>
+<main>
+  <section id="today" class="screen"></section>
+  <section id="diary" class="screen" hidden></section>
+  <section id="recap" class="screen" hidden></section>
+  <section id="world" class="screen" hidden></section>
+</main>
+
+<nav aria-label="Main">
+  <a href="#today"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 9.500a2.500 2.500 0 0 1 2.500-2.500h2.700l1.600-2.500h6.400L18.800 7h2.700A2.500 2.500 0 0 1 24 9.500v10a2.500 2.500 0 0 1-2.500 2.500h-15A2.500 2.500 0 0 1 4 19.500z"/><circle cx="14" cy="14.300" r="4.300"/></svg>Today</a>
+  <a href="#diary"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M8 4h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2.500 2.500 0 0 1-2.500-2.500v-15A2.500 2.500 0 0 1 8 4zM5.500 21.500A2.500 2.500 0 0 1 8 19h14"/><circle cx="14" cy="11.500" r="3"/></svg>Diary</a>
+  <a href="#recap"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="4" y="8" width="20" height="15" rx="3"/><path d="M7 5h14M12 12.200v6.600l5.500-3.300z"/></svg>Recap</a>
+  <a href="#world"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="10"/><path d="M4 14h20M14 4c7 6 7 14 0 20M14 4c-7 6-7 14 0 20"/></svg>World</a>
+</nav>
+
+<!-- These stay out of the redrawn parts of the page, so a photo is never lost when you come back from the camera. -->
+<div class="pickers">
+  <input id="file-main" type="file" accept="image/*" capture="environment" aria-label="Take a photo" tabindex="-1">
+  <input id="file-library" type="file" accept="image/*" aria-label="Choose from your library" tabindex="-1">
+  <input id="file-selfie" type="file" accept="image/*" capture="user" aria-label="Take a selfie" tabindex="-1">
+</div>
 
 <dialog id="capture" aria-labelledby="capture-title">
-  <div class="bar"><h2 id="capture-title"></h2><button class="round" data-close aria-label="Close">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div id="shot" class="photo" hidden></div>
-  <p id="shot-hint">Show where you are right now. You can add a selfie afterwards.</p>
-  <label id="caption-label" hidden>Caption (optional)<input id="caption" maxlength="120" autocomplete="off"></label>
-  <button id="save" class="big" hidden>Save to my year</button>
-  <label class="big file" id="take-main"><span>Take your photo</span><input id="file-main" type="file" accept="image/*" capture="environment"></label>
-  <label class="big quiet file" id="take-selfie" hidden><span>Add a selfie</span><input id="file-selfie" type="file" accept="image/*" capture="user"></label>
-  <label class="link file"><span>Choose from your library</span><input id="file-library" type="file" accept="image/*"></label>
+  <header><button data-close>Cancel</button><h2 id="capture-title"></h2><button id="save" class="strong">Save</button></header>
+  <div id="shot" class="photo"></div>
   <p id="capture-problem" class="problem" role="alert"></p>
+  <ul class="list"><li><input id="caption" maxlength="120" autocomplete="off" placeholder="Add a caption" aria-label="Caption"></li></ul>
+  <ul class="list"><li><label for="file-selfie" class="row tint" id="selfie-label">Add a selfie</label></li><li><label for="file-main" class="row tint">Retake photo</label></li></ul>
 </dialog>
 
 <dialog id="detail" aria-label="Photo"></dialog>
-<dialog id="dump" aria-label="Year dump"></dialog>
-
-<dialog id="settings" aria-labelledby="settings-title">
-  <div class="bar"><h2 id="settings-title">Demo and settings</h2><button class="round" data-close aria-label="Close">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <h3>Pretend to travel</h3>
-  <label>Land in<select id="destination"></select></label>
-  <button id="land" class="big">Land now</button>
-  <button id="samples" class="big quiet"></button>
-  <button id="clear-samples" class="link">Remove sample trips</button>
-  <h3>Home</h3>
-  <label>Home country<select id="home-country"></select></label>
-  <p class="small">You won't be asked for photos at home. Your country is worked out on this device, and your photos stay on it too. Clearing your browser data deletes them.</p>
+<dialog id="landing" aria-labelledby="landing-title">
+  <header><button data-close>Cancel</button><h2 id="landing-title">Landing time</h2><button id="landing-save" class="strong">Done</button></header>
+  <ul class="list"><li><label class="row" for="landing-time">Landed<input id="landing-time" type="datetime-local"></label></li></ul>
+  <p class="note">Your 16-hour photo window opens at this time each day of the trip.</p>
+  <p id="landing-problem" class="problem note" role="alert"></p>
 </dialog>
+<dialog id="cover" aria-labelledby="cover-title">
+  <header><span></span><h2 id="cover-title"></h2><button data-close class="strong">Done</button></header>
+  <p class="note">Tap the photo you want for this country.</p><div id="cover-grid" class="grid"></div>
+</dialog>
+<dialog id="places" aria-labelledby="places-title">
+  <header><span></span><h2 id="places-title">Add countries</h2><button data-close class="strong">Done</button></header>
+  <input id="places-search" type="search" class="search" placeholder="Search" aria-label="Search countries" autocomplete="off">
+  <ul class="list" id="places-list"></ul>
+</dialog>
+<dialog id="settings" aria-labelledby="settings-title">
+  <header><span></span><h2 id="settings-title">Settings</h2><button data-close class="strong">Done</button></header>
+  <ul class="list"><li><label class="row" for="home-country">Home country<select id="home-country"></select></label></li></ul>
+  <p class="note">You won't be asked for photos at home.</p>
+  <h3>Demo</h3>
+  <ul class="list"><li><label class="row" for="destination">Pretend to land in<select id="destination"></select></label></li>
+    <li><button class="row tint" id="land">Land now</button></li></ul>
+  <ul class="list"><li><button class="row tint" id="samples">Add a sample year</button></li><li id="clear-row"><button class="row red" id="clear-demo">Remove everything from the demo</button></li></ul>
+  <p class="note">Your country is worked out on this device. Trips and photos are saved in this browser only, so clearing its data deletes them.</p>
+</dialog>
+<dialog id="play" aria-label="Year in photos"></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>
