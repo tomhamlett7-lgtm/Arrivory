@@ -43,7 +43,7 @@ const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 /** Splits a long name over two lines, as evenly as its words allow. */
 function lines(name) {
   if (name.length <= 11 || !/[ –-]/.test(name)) return [name];
-  const words = name.split(/(?<=[ –-])/);
+  const words = name.match(/[^ –-]*[ –-]?/g).filter(Boolean);
   let best = [name], size = name.length;
   for (let i = 1; i < words.length; i++) {
     const pair = [words.slice(0, i).join('').trim(), words.slice(i).join('').trim()], longest = Math.max(...pair.map(l => l.length));

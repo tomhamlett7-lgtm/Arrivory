@@ -4,6 +4,9 @@ import { drawScene, FORMATS, drawScore as paintScore } from './pictures.js';
 import { drawMap, countryView } from './map.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
+// Change this and version.json together with every release, so open apps know to update.
+const VERSION = '2026-12-26.1';
+
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
@@ -740,6 +743,17 @@ readChallenge();
 if (data.state.locationOn) checkCountry();
 setInterval(() => { if (!document.hidden && tab() === 'today' && activeTrip(data.state) && !document.querySelector('dialog[open]')) renderToday(); }, 30000);
 
+/** Reloads into a newer version if there is one. It never interrupts an open sheet, and tries each version only once. */
+async function update() {
+  try {
+    const { version } = await fetch('version.json', { cache: 'no-store' }).then(r => r.json());
+    if (!version || version === VERSION || document.querySelector('dialog[open]') || sessionStorage.getItem('tried') === version) return;
+    sessionStorage.setItem('tried', version);
+    location.reload();
+  } catch { /* offline, so carry on with this one */ }
+}
+update();
+
 // Coming back to the app after a flight checks again.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (data.state.locationOn) checkCountry(); else if (tab() === 'today') renderToday(); } });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { update(); if (data.state.locationOn) checkCountry(); else if (tab() === 'today') renderToday(); } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});

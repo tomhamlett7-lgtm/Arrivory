@@ -119,6 +119,10 @@ const load = path => JSON.parse(readFileSync(new URL('../' + path, import.meta.u
 const regions = load('regions.json'), shapes = load('region-shapes.json');
 const regionAt = (code, lat, lon) => L.countryAt(L.readBorders(shapes[code].shapes, shapes[code].per), lat, lon);
 
+test('version.json matches the app', () => {
+  assert.equal(load('version.json').version, readFileSync(new URL('../app.js', import.meta.url), 'utf8').match(/VERSION = '(.+?)'/)[1]);
+});
+
 test('Russia and Fiji crossing the 180 line do not swallow other countries', () => {
   for (const [lat, lon, code] of [[65.68, -18.09, 'IS'], [66.5, 25.72, 'FI'], [67.28, 14.41, 'NO'], [-16.5, -68.15, 'BO'], [66.2, -175, 'RU'], [68, 178, 'RU'], [55.75, 37.6, 'RU'], [-16.8, 179.9, 'FJ'], [-18.14, 178.44, 'FJ']]) {
     assert.equal(L.countryAt(rings, lat, lon), code, `${lat},${lon}`);
