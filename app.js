@@ -331,7 +331,7 @@ function showSlide() {
     : slide === last ? `<div class="slide intro"><h1>That was ${playing.year}</h1><p>Now turn it into a post.</p><br><button class="big" data-close>Pick a format</button><button class="plain" id="again">Watch again</button></div>`
     : `<div class="slide"><img src="${photoUrl(p)}" alt=""><div class="words">${p.selfie ? `<img class="selfie" src="${photoUrl(p, 'selfie')}" alt="Your selfie">` : ''}<b>${flag(p.code)} ${esc(countryName(p.code))}</b><span>${longDate(p.at)}</span>${p.caption ? `<span>${esc(p.caption)}</span>` : ''}</div></div>`;
   $('play').innerHTML = `<div class="stage"><div class="bars">${Array.from({ length: last + 1 }, (_, i) => `<i class="${i < slide || slide === last ? 'done' : i === slide ? 'on' : ''}"></i>`).join('')}</div>${inner}
-    ${slide < last ? '<button class="tap" aria-label="Previous"></button><button class="tap next" aria-label="Next"></button>' : ''}${slide ? '<button class="gear back" aria-label="Previous slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5.500L8 12l6.500 6.500"/></svg></button>' : ''}<button class="gear" data-close aria-label="Close">${cross}</button></div>`;
+    ${slide < last ? '<button class="tap" aria-label="Previous"></button><button class="tap next" aria-label="Next"></button>' : '<button class="tap edge" aria-label="Previous"></button>'}<button class="gear" data-close aria-label="Close">${cross}</button></div>`;
   if (slide < last) timer = setTimeout(() => turnSlide(1), 4000);
 }
 function turnSlide(by) {
@@ -341,7 +341,6 @@ function turnSlide(by) {
 $('play').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (b?.classList.contains('tap')) turnSlide(b.classList.contains('next') ? 1 : -1);
-  if (b?.classList.contains('back')) turnSlide(-1);
   if (b?.id === 'again') { slide = 0; showSlide(); }
 });
 let swipeFrom = null;
