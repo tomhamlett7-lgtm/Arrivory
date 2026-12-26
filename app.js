@@ -26,6 +26,24 @@ async function save(change, message = "Your browser couldn't save that change.")
   try { await write(change); problem = ''; return true; } catch { problem = message; return false; }
 }
 
+/** Deletes demo trips and their photos for good. The sample year is kept unless `samples` is true. */
+async function removeDemo(samples = false, keep = null) {
+  const s = data.state, before = s.trips;
+  const gone = new Set(before.filter(t => t.demo && t !== keep && (samples || !t.id.startsWith('sample-'))).map(t => t.id));
+  const old = data.photos.filter(p => gone.has(p.tripId));
+  s.trips = before.filter(t => !gone.has(t.id));
+  for (const key in s.covers) if (old.some(p => p.id === s.covers[key])) delete s.covers[key];
+  if (await save(store => old.forEach(p => store.delete(p.id)), "The demo photos couldn't be deleted. Try again.")) {
+    data.photos = data.photos.filter(p => !gone.has(p.tripId));
+    old.forEach(forgetUrls);
+  } else s.trips = before;
+}
+
+async function beginDemo(code) {
+  const trip = startDemo(data.state, code, Date.now(), newId());
+  await removeDemo(false, trip);
+}
+
 // Finding your country
 
 let bordersReady = null;
@@ -111,7 +129,7 @@ function renderToday() {
   $('today').innerHTML = `${top}<div class="card now"><div><h2>${flag(trip.code)} ${esc(countryName(trip.code))}</h2><p class="dim">Day ${w.day}${trip.demo ? ', demo trip' : ''}</p></div>${middle}</div>
     ${w.day > 1 ? `<div class="card"><h2>This trip</h2><div class="days" id="days">${days}</div></div>` : ''}
     <ul class="list"><li><button class="row" data-do="landing"><span>Landed</span><span class="end chev">${shortDate(trip.landedAt)}, ${clock(trip.landedAt)}</span></button></li>
-    ${trip.demo ? '<li><button class="row tint" data-do="skip">Skip ahead 8 hours</button></li><li><button class="row red" data-do="end">End demo trip</button></li>'
+    ${trip.demo ? '<li><button class="row tint" data-do="skip">Skip ahead 8 hours</button></li><li><button class="row red" data-do="end">End demo and delete its photos</button></li>'
       : mine ? '' : '<li><button class="row red" data-do="passing">Just passing through</button></li>'}</ul>
     ${trip.demo ? '' : place}`;
   if ($('days')) $('days').scrollLeft = 1e6;
@@ -124,14 +142,14 @@ $('today').addEventListener('click', async e => {
   const act = b.dataset.do;
   if (act === 'settings') $('settings').showModal();
   if (act === 'check') checkCountry();
-  if (act === 'demo') { startDemo(data.state, 'ES', Date.now(), newId()); await save(); render(); }
+  if (act === 'demo') { await beginDemo('ES'); render(); }
   if (act === 'landing') openLanding(trip);
   if (act === 'skip') {
     const mine = data.photos.filter(p => p.tripId === trip.id);
     skipAhead(trip, mine, 8);
     await save(store => mine.forEach(p => store.put(p))); render();
   }
-  if (act === 'end') { trip.endedAt = Date.now(); await save(); render(); }
+  if (act === 'end') { await removeDemo(); render(); }
   if (act === 'passing') { data.state.trips = data.state.trips.filter(t => t !== trip); await save(); render(); }
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('label[role=button]')) { e.preventDefault(); e.target.click(); } });
@@ -155,6 +173,9 @@ document.addEventListener('click', e => { if (e.target.closest('[data-close]')) 
 
 let shots = null, previews = [];
 
+// Closing the sheet lets go of the pictures, saved or not.
+$('capture').addEventListener('close', () => { previews.forEach(URL.revokeObjectURL); previews = []; shots = null; $('shot').innerHTML = ''; });
+
 function showShots() {
   previews.forEach(URL.revokeObjectURL);
   previews = [shots.photo, shots.selfie].filter(Boolean).map(b => URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })));
@@ -175,6 +196,7 @@ for (const [id, part] of [['file-main', 'photo'], ['file-library', 'photo'], ['f
         $('caption').value = '';
         $('capture-title').textContent = `${countryName(trip.code)}, day ${windowAt(trip, Date.now()).day}`;
       }
+      if (!shots) return;
       shots[part] = picture;
       $('capture-problem').textContent = '';
       showShots();
@@ -431,21 +453,16 @@ async function addSamples() {
 }
 
 $('samples').onclick = async () => { await addSamples(); go('recap'); };
-$('clear-demo').onclick = async () => {
-  const s = data.state, demo = new Set(s.trips.filter(t => t.demo).map(t => t.id)), old = data.photos.filter(p => demo.has(p.tripId)), before = s.trips;
-  s.trips = s.trips.filter(t => !t.demo);
-  if (await save(store => old.forEach(p => store.delete(p.id)), "The demo couldn't be removed.")) {
-    data.photos = data.photos.filter(p => !demo.has(p.tripId)); old.forEach(forgetUrls);
-  } else s.trips = before;
-  $('settings').close(); render();
-};
-$('land').onclick = async () => { startDemo(data.state, $('destination').value, Date.now(), newId()); await save(); $('settings').close(); go('today'); scrollTo(0, 0); };
+$('clear-demo').onclick = async () => { await removeDemo(true); $('settings').close(); render(); };
+$('land').onclick = async () => { await beginDemo($('destination').value); $('settings').close(); go('today'); scrollTo(0, 0); };
 $('home-country').onchange = async e => { data.state.home = e.target.value; await save(); render(); };
 
 // Start
 
 $('destination').innerHTML = $('home-country').innerHTML = CODES.map(c => `<option value="${c}">${flag(c)} ${esc(countryName(c))}</option>`).join('');
 try { await openStore(); } catch { problem = "This browser isn't letting Passport Diary save, so anything you add will go when you close the page."; }
+// Clears photos left behind by demos that have already ended.
+if (data.state.trips.some(t => t.demo && t.endedAt && !t.id.startsWith('sample-'))) await removeDemo(false, activeTrip(data.state));
 $('home-country').value = data.state.home;
 $('destination').value = 'JP';
 render();
