@@ -296,7 +296,7 @@ async function makePictures(y, options) {
     }
     const files = [];
     for (const canvas of FORMATS[format].draw(d)) {
-      files.push(new File([await toBlob(canvas)], `passport-diary-${y.year}-${files.length + 1}.jpg`, { type: 'image/jpeg' }));
+      files.push(new File([await toBlob(canvas)], `arrivory-${y.year}-${files.length + 1}.jpg`, { type: 'image/jpeg' }));
       if (turn !== making) return;
     }
     showResult(files);
@@ -460,7 +460,7 @@ $('home-country').onchange = async e => { data.state.home = e.target.value; awai
 // Start
 
 $('destination').innerHTML = $('home-country').innerHTML = CODES.map(c => `<option value="${c}">${flag(c)} ${esc(countryName(c))}</option>`).join('');
-try { await openStore(); } catch { problem = "This browser isn't letting Passport Diary save, so anything you add will go when you close the page."; }
+try { await openStore(); } catch { problem = "This browser isn't letting Arrivory save, so anything you add will go when you close the page."; }
 // Clears photos left behind by demos that have already ended.
 if (data.state.trips.some(t => t.demo && t.endedAt && !t.id.startsWith('sample-'))) await removeDemo(false, activeTrip(data.state));
 $('home-country').value = data.state.home;

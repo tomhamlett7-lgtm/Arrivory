@@ -1,4 +1,4 @@
-# Passport Diary
+# Arrivory
 
 A travel photo diary web app. Landing in a new country starts a 16-hour window to take a photo, and the window opens again at the same time each day of the trip. At the end of the year you pick a photo for each country, choose a format and share it to Instagram. The World tab shows how much of the world you've visited.
 
@@ -6,7 +6,7 @@ A travel photo diary web app. Landing in a new country starts a 16-hour window t
 
 1. In this repository, open **Settings**, scroll to **Danger Zone** and change the visibility to public. GitHub Pages needs a public repository on the free plan.
 2. Open **Settings**, then **Pages**. Under **Branch**, choose `main` and `/ (root)`, then press **Save**.
-3. Wait a minute or two, then open <https://tomhamlett7-lgtm.github.io/Passport-Diary/>.
+3. Wait a minute or two, then open <https://tomhamlett7-lgtm.github.io/Arrivory/>.
 
 On an iPhone, open that link in Safari and choose Share, then Add to Home Screen.
 
