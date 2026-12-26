@@ -82,6 +82,6 @@ export function drawPoster(year, summary, tiles) {
     x.drawImage(img, px + (w - iw) / 2, py + (h - ih) / 2, iw, ih); x.restore();
     x.font = `72px ${font}`; x.fillText(flag, px + 20, py + h - 28);
   });
-  x.font = `800 56px ${font}`; x.fillText('Travels', 60, 1858);
+  x.font = `800 56px ${font}`; x.fillText('Passport Diary', 60, 1858);
   return canvas;
 }

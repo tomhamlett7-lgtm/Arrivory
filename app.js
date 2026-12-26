@@ -143,7 +143,7 @@ function render() {
       <h2>You've landed in ${esc(countryName(p.code))}</h2><p>${esc(delayText(p.at, now)) === 'Taken on time' ? 'Just now' : `Arrived ${niceDate(p.at)}`}. Take a photo of wherever you are.</p>
       <button class="big" data-take="${esc(p.id)}">Take your photo</button><button class="link" data-skip="${esc(p.id)}">Skip this one</button></section>`).join('')}
     ${!photos.length && !tracker.waiting.length ? `<section class="hero">${plane}<h2>Your trips start here</h2>
-      <p>Open Travels when you reach a new country and it will ask you for one photo.</p>
+      <p>Open Passport Diary when you reach a new country and it will ask you for one photo.</p>
       <div><button class="big" data-samples>See it with sample trips</button><button class="big quiet" data-settings>Pretend to land somewhere</button></div></section>` : ''}
     ${years.map(d => { const days = daysUntilOpen(d.year, now); return `<section class="year"><div><h2>${d.year}</h2><p>${totals(d)}</p></div>
       <button class="big" data-play="${d.year}">${days ? 'Preview your year dump' : 'Play your year dump'}</button>
@@ -262,7 +262,7 @@ async function playDump(d) {
     const images = await Promise.all(chosen.map(async p => ({ img: await loadImage(photoUrl(p)), flag: flag(p.code) })));
     await document.fonts.load('900 100px Gabarito');
     const canvas = drawPoster(d.year, totals(d), images);
-    const file = new File([await toJpeg(canvas)], `travels-${d.year}.jpg`, { type: 'image/jpeg' });
+    const file = new File([await toJpeg(canvas)], `passport-diary-${d.year}.jpg`, { type: 'image/jpeg' });
     if (dump !== d) return;
     poster = { file, url: URL.createObjectURL(file) };
     if (page === d.photos.length + 1) showPage();
@@ -356,7 +356,7 @@ const options = CODES.map(c => [c, countryName(c)]).sort((a, b) => a[1].localeCo
   .map(([c, n]) => `<option value="${c}">${flag(c)} ${esc(n)}</option>`).join('');
 $('destination').innerHTML = $('home-country').innerHTML = options;
 
-try { await openStore(); } catch { problem = "This browser isn't letting Travels save, so anything you add will go when you close the page."; }
+try { await openStore(); } catch { problem = "This browser isn't letting Passport Diary save, so anything you add will go when you close the page."; }
 $('home-country').value = tracker.home;
 $('destination').value = 'ES';
 render();

@@ -1,4 +1,4 @@
-# Travels
+# Passport Diary
 
 A photo diary web app. It asks for a photo when you reach a new country, then plays your year back on 31 December.
 
@@ -6,7 +6,7 @@ A photo diary web app. It asks for a photo when you reach a new country, then pl
 
 1. In this repository, open **Settings**, scroll to **Danger Zone** and change the visibility to public. GitHub Pages needs a public repository on the free plan.
 2. Open **Settings**, then **Pages**. Under **Branch**, choose `main` and `/ (root)`, then press **Save**.
-3. Wait a minute or two, then open <https://tomhamlett7-lgtm.github.io/Travels/>.
+3. Wait a minute or two, then open <https://tomhamlett7-lgtm.github.io/Passport-Diary/>.
 
 On an iPhone, open that link in Safari and choose Share, then Add to Home Screen.
 
