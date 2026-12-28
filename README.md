@@ -15,6 +15,7 @@ On an iPhone, open that link in Safari and choose Share, then Add to Home Screen
 - `logic.js`: the photo window, trips, year-end formats, world completion and working out the country
 - `app.js`: the screens
 - `store.js`: saving trips and photos
+- `backup.js`: backup files, and restoring them
 - `pictures.js`: the sample pictures and the Instagram formats
 - `map.js`: the world map
 - `stamps.js`: the passport-style stamps
@@ -26,7 +27,7 @@ Your location is checked on your device and never sent anywhere. Photos are save
 
 - A web app can only check your country while it is open. It can't send a prompt when you land, so it counts landing from when you first open it there. You can correct the time.
 - A web app can't post to Instagram by itself. It opens the phone's share menu with the pictures ready.
-- There is no sign-in yet. Trips and photos stay on one device.
+- There is no sign-in yet. Trips and photos stay on one device. Settings can make a backup file and restore it on another.
 - Clearing browser data deletes the photos. Safari can also clear them after a week without a visit, unless the app is on the Home Screen.
 - The border map is simplified, so it can be wrong within a few kilometres of a land border.
 

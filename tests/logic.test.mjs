@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as L from '../logic.js';
+import * as B from '../backup.js';
 
 const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime();
 const rings = L.readBorders(JSON.parse(readFileSync(new URL('../borders.json', import.meta.url))));
@@ -182,4 +183,47 @@ test('ticks for regions that were split up are kept until the parts are chosen',
   L.settleSplit(s, 'GB', headings, 'North West');
   assert.equal(s.split.GB, undefined);
   assert.equal(L.settleSplit(s, 'ES', headings), false);
+});
+
+const bytes = (...n) => new Uint8Array(n).buffer;
+const real = () => ({
+  state: { ...L.newState('IE'), visited: ['FR'], regions: { ES: { Madrid: 1 } }, covers: { '2026-ES': 'p1' },
+    trips: [{ id: 't1', code: 'ES', landedAt: 1000, endedAt: null, demo: false }, { id: 't2', code: 'JP', landedAt: 2000, endedAt: null, demo: true }] },
+  photos: [{ id: 'p1', tripId: 't1', code: 'ES', at: 1500, caption: 'Olé ☀️', photo: bytes(1, 2, 3), selfie: bytes(9), sample: false }, { id: 'p2', tripId: 't2', code: 'JP', at: 2500, caption: '', photo: bytes(4), selfie: null, sample: true }],
+});
+const packed = ({ state, photos }) => new Blob(B.packBackup(state, photos));
+
+test('a backup restores real trips and photos onto a new phone, without practice trips', async () => {
+  const from = real(), to = L.newState('GB');
+  const { state, photos } = B.mergeBackup(to, [], await B.readBackup(packed(from)));
+  assert.equal(state.home, 'IE');
+  assert.equal(state.current, 'ES');
+  assert.deepEqual(state.trips.map(t => t.id), ['t1']);
+  assert.deepEqual(state.visited, ['FR']);
+  assert.deepEqual(state.regions, { ES: { Madrid: 1 } });
+  assert.deepEqual(photos, [from.photos[0]]);
+});
+
+test('restoring adds to what is there and never doubles or replaces it', async () => {
+  const from = real(), b = await B.readBackup(packed(from));
+  const again = B.mergeBackup(from.state, from.photos, b);
+  assert.equal(again.photos.length, 0);
+  assert.equal(again.state.trips.length, 2);
+  const here = { ...L.newState('GB'), current: 'PT', visited: ['US'], regions: { ES: { Madrid: 0 } }, trips: [{ id: 'x', code: 'PT', landedAt: 5000, endedAt: null, demo: false }] };
+  const { state } = B.mergeBackup(here, [], b);
+  assert.equal(state.home, 'GB');
+  assert.equal(state.current, 'PT');
+  assert.deepEqual(state.trips.filter(t => !t.endedAt).map(t => t.id), ['x']);
+  assert.equal(state.regions.ES.Madrid, 0);
+  assert.deepEqual(state.visited, ['US', 'FR']);
+});
+
+test('damaged or made-up backup files are refused', async () => {
+  const good = packed(real());
+  await assert.rejects(B.readBackup(new Blob(['hello'])), /isn't an Arrivory backup/);
+  await assert.rejects(B.readBackup(good.slice(0, good.size - 2)), /damaged/);
+  for (const change of [f => { f.state.trips[0].code = '"><b'; }, f => { f.state.trips[0].landedAt = 'x'; }, f => { f.photos[0].id = '<img>'; }, f => { f.state.home = null; }]) {
+    const f = real(); change(f);
+    await assert.rejects(B.readBackup(packed(f)), /damaged/);
+  }
 });

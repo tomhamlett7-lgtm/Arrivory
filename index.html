@@ -41,6 +41,7 @@
 <div class="pickers">
   <input id="file-main" type="file" accept="image/*" capture="environment" aria-label="Take a photo" tabindex="-1">
   <input id="file-library" type="file" accept="image/*" aria-label="Choose from your library" tabindex="-1">
+  <input id="file-backup" type="file" aria-label="Choose a backup file" tabindex="-1">
   <input id="file-selfie" type="file" accept="image/*" capture="user" aria-label="Take a selfie" tabindex="-1">
 </div>
 
@@ -58,6 +59,11 @@
   <ul class="list"><li><label class="row" for="landing-time">Landed<input id="landing-time" type="datetime-local"></label></li></ul>
   <p class="note">Your 16-hour photo window opens at this time each day of the trip.</p>
   <p id="landing-problem" class="problem note" role="alert"></p>
+</dialog>
+<dialog id="where" aria-labelledby="where-title">
+  <header><button data-close>Cancel</button><h2 id="where-title">Where are you?</h2><button id="where-save" class="strong">Done</button></header>
+  <ul class="list"><li><label class="row" for="where-country">Country<select id="where-country"></select></label></li></ul>
+  <p class="note">Choosing a country abroad starts a real trip. Choosing home ends the one you're on. If location is on, it can change this.</p>
 </dialog>
 <dialog id="cover" aria-labelledby="cover-title">
   <header><span></span><h2 id="cover-title"></h2><button data-close class="strong">Done</button></header>
@@ -80,12 +86,21 @@
   <header><span></span><h2 id="settings-title">Settings</h2><button data-close class="strong">Done</button></header>
   <ul class="list"><li><label class="row" for="home-country">Home country<select id="home-country"></select></label></li></ul>
   <p class="note">You won't be asked for photos at home.</p>
-  <h3>Demo</h3>
+  <h3>Your data</h3>
+  <ul class="list"><li><button class="row" id="backup"><span class="tint">Back up my trips and photos<small id="backup-when"></small></span></button></li>
+    <li><label for="file-backup" class="row tint" role="button" tabindex="0">Restore from a backup</label></li>
+    <li><button class="row red" id="erase">Delete everything</button></li></ul>
+  <p id="data-status" class="note" role="status"></p>
+  <p class="note">Photos, trips and your location stay on this phone. Nobody else can see them, including the people who made Arrivory. If you lose the phone, delete the app or clear your browser's data, they go too, so keep a backup somewhere safe. The app itself loads from GitHub, which sees your internet address, as any website does.</p>
+  <h3>Feedback</h3>
+  <ul class="list"><li><textarea id="feedback" rows="4" maxlength="2000" placeholder="What happened? What did you expect?" aria-label="Your feedback"></textarea></li><li><button class="row tint" id="send-feedback">Send feedback</button></li></ul>
+  <p id="feedback-status" class="note" role="status">Opens your share menu, so you can message it to whoever sent you Arrivory. It adds the app version and your type of phone, and never your photos or location.</p>
+  <h3>Practice trips</h3>
   <ul class="list"><li><label class="row" for="destination">Pretend to land in<select id="destination"></select></label></li>
     <li><button class="row tint" id="land">Land now</button></li></ul>
-  <ul class="list"><li><button class="row tint" id="samples">Add a sample year</button></li><li id="clear-row"><button class="row red" id="clear-demo">Remove everything from the demo</button></li></ul>
-  <p class="note">Photos you take in a demo are deleted when it ends.</p>
-  <p class="note">Your country and region are worked out on this device. Trips and photos are saved in this browser only, so clearing its data deletes them.</p>
+  <ul class="list"><li><button class="row tint" id="samples">Add a sample year</button></li><li id="clear-row"><button class="row red" id="clear-demo">Remove all practice trips</button></li></ul>
+  <p class="note">Photos you take on a practice trip are deleted when it ends.</p>
+  <p class="note" id="version"></p>
 </dialog>
 <dialog id="play" aria-label="Year in photos"></dialog>
 <script type="module" src="app.js"></script>

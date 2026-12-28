@@ -1,11 +1,12 @@
-import { WINDOW_HOURS, activeTrip, arrive, startDemo, skipAhead, windowAt, photoOnDay, timeLeft, yearsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
+import { WINDOW_HOURS, newState, activeTrip, arrive, startDemo, skipAhead, windowAt, photoOnDay, timeLeft, yearsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, toBlob, toJpeg, shrink } from './store.js';
 import { drawScene, FORMATS, drawScore as paintScore } from './pictures.js';
 import { drawMap, countryView } from './map.js';
+import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2026-12-26.2';
+const VERSION = '2026-12-28.1';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -22,6 +23,10 @@ const dayWord = at => {
   const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
   return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : `on ${shortDate(at)}`;
 };
+let lastError = '';
+addEventListener('error', e => { lastError = `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`; });
+addEventListener('unhandledrejection', e => { lastError = String(e.reason?.message ?? e.reason); });
+
 const cross = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
 
 let problem = '', where = '', checking = false;
@@ -37,7 +42,7 @@ async function removeDemo(samples = false, keep = null) {
   const old = data.photos.filter(p => gone.has(p.tripId));
   s.trips = before.filter(t => !gone.has(t.id));
   for (const key in s.covers) if (old.some(p => p.id === s.covers[key])) delete s.covers[key];
-  if (await save(store => old.forEach(p => store.delete(p.id)), "The demo photos couldn't be deleted. Try again.")) {
+  if (await save(store => old.forEach(p => store.delete(p.id)), "The practice photos couldn't be deleted. Try again.")) {
     data.photos = data.photos.filter(p => !gone.has(p.tripId));
     old.forEach(forgetUrls);
     // Region ticks made in a demo go too, unless you've really been to that country.
@@ -101,7 +106,7 @@ function checkCountry() {
     if (err.code === 1) {
       data.state.locationOn = false;
       await save();
-      done('Location is blocked for this page. You can still try the demo.');
+      done('Location is blocked for this page. Allow it in your phone\'s settings, or set your country by hand.');
     } else done("Couldn't find your location. Try again in a moment.");
   }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 0 });
 }
@@ -133,11 +138,15 @@ function renderToday() {
   const top = `<div class="top"><h1>Today</h1><button class="gear" data-do="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button></div>
     ${problem ? `<p class="problem" role="alert">${esc(problem)}</p>` : ''}`;
   const place = `<ul class="list"><li><button class="row" data-do="check" ${checking ? 'disabled' : ''}><span>${s.locationOn ? 'Check my country' : 'Turn on location'}<small role="status">${esc(where || (s.locationOn ? 'Checked each time you open the app' : 'So the app knows when you land'))}</small></span><span class="chev"></span></button></li></ul>`;
+  const manual = '<li><button class="row" data-do="where"><span>Set my country by hand<small>For when location is off or wrong</small></span><span class="chev"></span></button></li></ul>';
   if (!trip) {
-    $('today').innerHTML = `${top}<div class="card welcome">${view}<div><h2>Welcome to Arrivory</h2>
-      <p class="dim">Your trip starts when you land in a new country. You'll have ${WINDOW_HOURS} hours to take a photo, and the window opens again at the same time each day you're there.</p>
-      <button class="big" data-do="demo">Try a demo trip</button></div></div>
-      <ul class="list"><li><button class="row" data-do="score"><span>What's your world score?<small>Tick your countries, then challenge a friend</small></span><span class="chev"></span></button></li></ul>${place}`;
+    const setUp = s.ready || s.locationOn || s.trips.length || s.visited.length;
+    $('today').innerHTML = `${top}${installTip()}<div class="card welcome">${view}<div><h2>${setUp ? 'Ready for your next trip' : 'Welcome to Arrivory'}</h2>
+      <p class="dim">Your trip starts when you land in a new country and open Arrivory. You'll have ${WINDOW_HOURS} hours to take a photo, and the window opens again at the same time each day you're there.</p></div></div>
+      ${setUp ? '' : `<h3>Set up</h3><ul class="list"><li><label class="row" for="setup-home">Home country<select id="setup-home">${countryOptions(s.home)}</select></label></li></ul>`}
+      ${place.replace('</ul>', manual)}
+      <h3>Not going anywhere yet?</h3>
+      <ul class="list"><li><button class="row" data-do="demo"><span>Take a practice trip<small>Try it from home. Its photos are deleted when it ends</small></span><span class="chev"></span></button></li><li><button class="row" data-do="score"><span>What's your world score?<small>Tick your countries, then challenge a friend</small></span><span class="chev"></span></button></li></ul>`;
     return;
   }
   const w = windowAt(trip, now), photo = photoOnDay(trip, data.photos, w.day), left = w.closes - now;
@@ -158,13 +167,13 @@ function renderToday() {
     return `<div class="${d === w.day ? 'today' : ''}"><i>${p ? `<img src="${photoUrl(p)}" alt="Photo taken">` : d === w.day && w.open ? '' : '<span aria-label="Missed">–</span>'}</i>Day ${d}</div>`;
   }).join('');
   const mine = data.photos.some(p => p.tripId === trip.id);
-  $('today').innerHTML = `${top}<div class="card now"><div><h2>${flag(trip.code)} ${esc(countryName(trip.code))}</h2><p class="dim">Day ${w.day}${trip.demo ? ', demo trip' : ''}</p></div>${middle}</div>
+  $('today').innerHTML = `${top}<div class="card now"><div><h2>${flag(trip.code)} ${esc(countryName(trip.code))}</h2><p class="dim">Day ${w.day}${trip.demo ? ', practice trip' : ''}</p></div>${middle}</div>
     ${w.day > 1 ? `<div class="card"><h2>This trip</h2><div class="days" id="days">${days}</div></div>` : ''}
     <ul class="list"><li><button class="row" data-do="landing"><span>Landed</span><span class="end chev">${shortDate(trip.landedAt)}, ${clock(trip.landedAt)}</span></button></li>
     ${regions[trip.code] ? `<li><button class="row" data-do="regions"><span>Regions explored</span><span class="end chev">${progress(trip.code).have} of ${progress(trip.code).total}</span></button></li>` : ''}
-    ${trip.demo ? '<li><button class="row tint" data-do="skip">Skip ahead 8 hours</button></li><li><button class="row red" data-do="end">End demo and delete its photos</button></li>'
+    ${trip.demo ? '<li><button class="row tint" data-do="skip">Skip ahead 8 hours</button></li><li><button class="row red" data-do="end">End practice and delete its photos</button></li>'
       : mine ? '' : '<li><button class="row red" data-do="passing">Just passing through</button></li>'}</ul>
-    ${trip.demo ? '' : place}`;
+    ${trip.demo ? '' : place.replace('</ul>', manual) + installTip()}`;
   if ($('days')) $('days').scrollLeft = 1e6;
 }
 
@@ -173,9 +182,12 @@ $('today').addEventListener('click', async e => {
   if (!b) return;
   if (b.dataset.open) return openDetail(data.photos.find(p => p.id === b.dataset.open));
   const act = b.dataset.do;
-  if (act === 'settings') $('settings').showModal();
+  if (act === 'settings') { showBackupDate(); $('settings').showModal(); $('settings').scrollTop = 0; }
   if (act === 'check') checkCountry();
   if (act === 'score') openPlaces();
+  if (act === 'where') { $('where-country').value = data.state.current ?? data.state.home; $('where').showModal(); }
+  if (act === 'install') { const ask = installPrompt; installPrompt = null; ask.prompt(); await ask.userChoice; render(); }
+  if (act === 'hide-tip') { data.state.tipHidden = true; await save(); render(); }
   if (act === 'demo') { await beginDemo('ES'); render(); }
   if (act === 'landing') openLanding(trip);
   if (act === 'regions') openStamp(trip.code);
@@ -188,6 +200,43 @@ $('today').addEventListener('click', async e => {
   if (act === 'passing') { data.state.trips = data.state.trips.filter(t => t !== trip); await save(); render(); }
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('label[role=button]')) { e.preventDefault(); e.target.click(); } });
+
+$('today').addEventListener('change', async e => {
+  if (e.target.id !== 'setup-home') return;
+  data.state.home = $('home-country').value = e.target.value;
+  data.state.ready = true;
+  await save(); render();
+});
+$('where-save').onclick = async () => {
+  const s = data.state, code = $('where-country').value;
+  // Lets you start a trip here again after removing it with Just passing through.
+  if (code === s.current && !s.trips.some(t => t.code === code && !t.endedAt && !t.demo)) s.current = null;
+  arrive(s, code, Date.now(), newId());
+  data.state.ready = true; where = '';
+  await save(); $('where').close(); render(); scrollTo(0, 0);
+};
+
+// Putting the app on the Home Screen
+
+let installPrompt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (tab() === 'today' && !document.querySelector('dialog[open]')) renderToday(); });
+const agent = navigator.userAgent;
+const isApple = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
+const isInstalled = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const insideApp = /Instagram|FBAN|FBAV|FB_IAB|Snapchat|musical_ly|TikTok|BytedanceWebview|LinkedInApp/i.test(agent);
+
+/** Safari and the Home Screen app keep separate photos on an iPhone, so people need this before their first trip. */
+function installTip() {
+  const s = data.state;
+  if (isInstalled() || window.top !== window || !(isApple || /Android/.test(agent))) return '';
+  if (insideApp) return `<div class="card"><h2>Open this in ${isApple ? 'Safari' : 'Chrome'}</h2><p>You're inside another app, where photos and location may not work. Open its menu and choose to open the page in your browser.</p></div>`;
+  if (s.tipHidden) return '';
+  const used = s.visited.length || s.trips.some(t => !t.demo);
+  return `<div class="card"><h2>${isApple ? 'First, add' : 'Add'} Arrivory to your Home Screen</h2>
+    ${isApple ? `<ol class="steps"><li>Tap Share. It may be inside the ••• menu.</li><li>Choose Add to Home Screen. Leave Open as Web App on if you see it.</li><li>Open Arrivory from its new icon.</li></ol><p class="dim">Do this before you start. The Home Screen app keeps its own photos, separate from Safari, and Safari can clear them after a week without a visit.${used ? ' To move what you have here, back it up in Settings and restore it in the new app.' : ''}</p>`
+      : installPrompt ? '<button class="big" data-do="install">Add to Home Screen</button>' : '<p class="dim">Open your browser menu and choose Add to Home screen, so it opens like any other app.</p>'}
+    <button class="plain" data-do="hide-tip">Not now</button></div>`;
+}
 
 function openLanding(trip) {
   const d = new Date(trip.landedAt - new Date(trip.landedAt).getTimezoneOffset() * 60000);
@@ -267,7 +316,7 @@ function renderDiary() {
   $('diary').innerHTML = `<div class="top"><h1>Diary</h1></div>${years.length ? '' : `<div class="card"><h2>No photos yet</h2><p class="dim">Each day's photo lands here, grouped by country.</p><button class="big soft" data-samples>Add a sample year</button></div>`}
     ${years.map(y => `<h2>${y.year}</h2>${[...y.countries].reverse().map(c => `<div class="head"><h3>${flag(c.code)} ${esc(countryName(c.code))}</h3><span class="dim">${plural(c.photos.length, 'photo')}</span></div>
       <div class="grid">${c.photos.map(p => tile(p, `<span>${shortDate(p.at)}</span>`)).join('')}</div>`).join('')}`).join('')}
-    ${data.photos.some(p => p.sample) ? '<p class="note">Includes demo photos. Remove them in Settings on the Today tab.</p>' : ''}`;
+    ${data.photos.some(p => p.sample) ? '<p class="note">Includes practice photos. Remove them in Settings on the Today tab.</p>' : ''}`;
 }
 $('diary').addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -308,7 +357,7 @@ function renderRecap() {
   const days = daysUntilOpen(y.year, Date.now()), options = formatsFor(y.countries.length);
   if (!options.includes(format)) format = options[0];
   $('recap').innerHTML = `<div class="top"><h1>Recap</h1>${years.length > 1 ? `<select id="recap-year" class="tint" aria-label="Year">${years.map(x => `<option ${x === y ? 'selected' : ''}>${x.year}</option>`).join('')}</select>` : ''}</div>
-    <div class="card"><div><h2>${y.year}: ${countries(y.countries.length)}, ${plural(y.photos.length, 'photo')}</h2>${days ? `<p class="dim">Opens in ${plural(days, 'day')}. You're seeing it early because this is a demo.</p>` : ''}</div><button class="big soft" data-play>Play your year</button></div>
+    <div class="card"><div><h2>${y.year}: ${countries(y.countries.length)}, ${plural(y.photos.length, 'photo')}</h2>${days ? `<p class="dim">A preview for now. New photos are added until 31 December.</p>` : ''}</div><button class="big soft" data-play>Play your year</button></div>
     <div class="card"><div><h2>Your photos</h2><p class="dim">One for each country. Tap to change it.</p></div>
       <div class="strip">${y.countries.map(c => `<button data-cover="${esc(c.code)}"><span class="tile"><img src="${photoUrl(c.cover)}" alt=""></span>${esc(countryName(c.code))}<br><span class="dim">${c.photos.length > 1 ? `1 of ${c.photos.length}` : 'Only photo'}</span></button>`).join('')}</div></div>
     <div class="card"><div><h2>Pick a format</h2><p class="dim">These suit ${countries(y.countries.length)}.</p></div>
@@ -445,7 +494,7 @@ function renderWorld() {
       return `<li><button class="row" data-stamp="${code}"><span>${flag(code)} ${esc(countryName(code))}<small>${code === data.state.home ? 'Home' : first[code] ? show(first[code], { month: 'short', year: 'numeric' }) : 'Added'}${p.total ? `, ${p.have} of ${plural(p.total, 'region')}` : ''}${data.state.split?.[code] ? `<b class="tint"> ${data.state.split[code].length} to update</b>` : ''}</small></span><span class="end chev">${p.total ? `${p.percent}%` : ''}</span></button></li>`;
     }).join('')}</ul>
     <p class="note">Tap a country to tick off its regions. They don't change your world score.</p>
-    <p class="note">The 195 are the members of the United Nations, plus Vatican City and Palestine.${c.territories.length ? ` ${c.territories.map(countryName).map(esc).join(', ')} ${c.territories.length === 1 ? "isn't" : "aren't"} on that list, so ${c.territories.length === 1 ? "it's" : "they're"} shown but not counted.` : ''}${data.state.trips.some(t => t.demo) ? ' Demo trips are included until you remove them.' : ''}</p>`;
+    <p class="note">The 195 are the members of the United Nations, plus Vatican City and Palestine.${c.territories.length ? ` ${c.territories.map(countryName).map(esc).join(', ')} ${c.territories.length === 1 ? "isn't" : "aren't"} on that list, so ${c.territories.length === 1 ? "it's" : "they're"} shown but not counted.` : ''}${data.state.trips.some(t => t.demo) ? ' Practice trips are included until you remove them.' : ''}</p>`;
   paintMap();
 }
 const stampNote = (code, first) => code === data.state.home ? 'HOME' : first[code] ? show(first[code], { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase() : 'VISITED';
@@ -566,7 +615,7 @@ function openStamp(code) {
     ${regionCard(code)}
     <ul class="list"><li><div class="row"><span>${code === data.state.home ? 'Home country' : first[code] ? 'First landed' : 'Added by you'}</span><span class="end">${first[code] ? longDate(first[code]) : ''}</span></div></li>
       ${trips.length ? `<li><div class="row"><span>Trips</span><span class="end">${trips.length}</span></div></li>` : ''}</ul>
-    ${trips.length && trips.every(t => t.demo) ? '<p class="note">From a demo, so it goes when you remove the demo.</p>' : ''}
+    ${trips.length && trips.every(t => t.demo) ? '<p class="note">From a practice trip, so it goes when you remove that.</p>' : ''}
     ${mine.length ? `<div class="grid">${mine.map(p => `<div class="tile"><img src="${photoUrl(p)}" alt="${esc(p.caption || longDate(p.at))}"><span>${shortDate(p.at)}</span></div>`).join('')}</div>` : ''}`;
   $('stamp').showModal();
   $('stamp').scrollTop = 0;
@@ -593,6 +642,8 @@ const themeWatch = new MutationObserver(repaint);
 themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 const CODES = [...Object.values(CONTINENTS).flat(), ...TERRITORIES].sort((a, b) => countryName(a).localeCompare(countryName(b), 'en-GB'));
+
+const countryOptions = home => CODES.map(c => `<option value="${c}" ${c === home ? 'selected' : ''}>${flag(c)} ${esc(countryName(c))}</option>`).join('');
 
 // The countries UK travellers visit most often come first, so most people can finish in a few taps.
 const POPULAR = 'ES FR IT PT GR TR IE NL DE BE CH AT PL CZ HR CY MT DK SE NO IS US CA MX AE EG MA TH IN AU'.split(' ');
@@ -728,6 +779,75 @@ async function addSamples() {
   render();
 }
 
+// Your data
+
+const setStatus = text => { $('data-status').textContent = text; };
+const showBackupDate = () => { $('backup-when').textContent = data.state.backedUp ? `Last backed up ${longDate(data.state.backedUp)}` : 'Never backed up'; };
+
+$('backup').onclick = async () => {
+  const day = new Date().toLocaleDateString('en-CA');
+  const file = new File(packBackup(data.state, data.photos), `arrivory-backup-${day}.arrivory`, { type: 'application/octet-stream' });
+  try {
+    // Nothing is awaited before this: Safari only opens the share menu straight after a tap.
+    if (isApple && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else {
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+  } catch (e) { return setStatus(e.name === 'AbortError' ? 'Backup cancelled.' : "The backup couldn't be made. Try again."); }
+  data.state.backedUp = Date.now();
+  await save();
+  showBackupDate();
+  setStatus('Backup made. It has your photos in it, so only share it with people you trust.');
+};
+
+$('file-backup').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  setStatus('Restoring…');
+  const before = data.state;
+  try {
+    const { state, photos } = mergeBackup(before, data.photos, await readBackup(file));
+    data.state = { ...state, ready: true };
+    await write(store => photos.forEach(p => store.put(p)));
+    data.photos.push(...photos);
+    regionsReady = null; // checks the restored ticks against today's region names
+    await loadRegions();
+    $('home-country').value = data.state.home;
+    setStatus(`Restored. ${photos.length ? `${plural(photos.length, 'photo')} added.` : 'Every photo in it was already here.'}`);
+    render();
+  } catch (err) { data.state = before; setStatus(err.message.startsWith("That isn't") ? err.message : "The backup couldn't be saved here. Your phone may be low on space."); }
+});
+
+$('erase').onclick = async e => {
+  const b = e.currentTarget;
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to delete every trip and photo'; return; }
+  const before = data.state;
+  data.state = newState();
+  try {
+    await write(store => store.clear());
+    data.photos.forEach(forgetUrls);
+    data.photos = [];
+    where = ''; $('home-country').value = data.state.home;
+    $('settings').close(); go('today'); scrollTo(0, 0);
+  } catch { data.state = before; setStatus("That couldn't be deleted. Try again."); }
+};
+$('settings').addEventListener('close', () => { delete $('erase').dataset.sure; $('erase').textContent = 'Delete everything'; setStatus(''); });
+
+$('send-feedback').onclick = async () => {
+  const words = $('feedback').value.trim(), status = $('feedback-status');
+  if (!words) { status.textContent = 'Write something first.'; $('feedback').focus(); return; }
+  const text = `Arrivory feedback\n\n${words}\n\nVersion ${VERSION}, ${isInstalled() ? 'Home Screen app' : 'in the browser'}, location ${data.state.locationOn ? 'on' : 'off'}\n${agent}${lastError ? `\nLast error: ${lastError}` : ''}`;
+  try {
+    if (navigator.share) await navigator.share({ text });
+    else { await navigator.clipboard.writeText(text); status.textContent = 'Copied. Paste it in a message to whoever sent you Arrivory.'; return; }
+    $('feedback').value = '';
+    status.textContent = 'Thank you.';
+  } catch (e) { if (e.name !== 'AbortError') status.textContent = "That couldn't be shared. Copy your words and send them in a message instead."; }
+};
+
 $('samples').onclick = async () => { await addSamples(); go('recap'); };
 $('clear-demo').onclick = async () => { await removeDemo(true); $('settings').close(); render(); };
 $('land').onclick = async () => { await beginDemo($('destination').value); $('settings').close(); go('today'); scrollTo(0, 0); };
@@ -735,7 +855,8 @@ $('home-country').onchange = async e => { data.state.home = e.target.value; awai
 
 // Start
 
-$('destination').innerHTML = $('places-home').innerHTML = $('home-country').innerHTML = CODES.map(c => `<option value="${c}">${flag(c)} ${esc(countryName(c))}</option>`).join('');
+$('version').textContent = `Arrivory test version ${VERSION}`;
+$('destination').innerHTML = $('where-country').innerHTML = $('places-home').innerHTML = $('home-country').innerHTML = countryOptions();
 try { await openStore(); } catch { problem = "This browser isn't letting Arrivory save, so anything you add will go when you close the page."; }
 // Clears photos left behind by demos that have already ended.
 if (data.state.trips.some(t => t.demo && t.endedAt && !t.id.startsWith('sample-'))) await removeDemo(false, activeTrip(data.state));

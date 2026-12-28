@@ -1,0 +1,67 @@
+// Backup files: every real trip and photo in one file, so they can move to a new phone or survive a lost one.
+// Layout: the word ARRIVORY1, the length of the list as 4 bytes, the list as JSON, then the pictures one after another.
+
+const MARK = 'ARRIVORY1';
+const COUNTRY = /^[A-Z]{2}$/, ID = /^[\w-]{1,80}$/;
+const BROKEN = "That isn't an Arrivory backup, or it's damaged.";
+
+/** The parts of a backup file, ready for `new Blob(parts)`. Practice trips are left out. */
+export function packBackup(state, photos) {
+  const trips = state.trips.filter(t => !t.demo), ids = new Set(trips.map(t => t.id));
+  const real = photos.filter(p => ids.has(p.tripId)), pictures = [];
+  const list = real.map(({ photo, selfie, ...p }) => {
+    pictures.push(photo);
+    if (selfie) pictures.push(selfie);
+    return { ...p, sizes: [photo.byteLength, selfie?.byteLength ?? 0] };
+  });
+  const { home, covers, visited, regions, split } = state;
+  const head = new TextEncoder().encode(JSON.stringify({ home, covers, visited, regions, split, trips, photos: list }));
+  return [MARK, new Uint32Array([head.length]), head, ...pictures];
+}
+
+/** Reads a backup file. Everything in it is checked, because a file can come from anywhere. */
+export async function readBackup(file) {
+  const start = MARK.length + 4;
+  if (await file.slice(0, MARK.length).text() !== MARK) throw new Error(BROKEN);
+  const [length] = new Uint32Array(await file.slice(MARK.length, start).arrayBuffer());
+  let at = start + length, d;
+  try { d = JSON.parse(await file.slice(start, at).text()); } catch { throw new Error(BROKEN); }
+  try {
+    const time = n => { if (!Number.isFinite(n) || Math.abs(n) > 8.6e15) throw 0; return n; };
+    const good = (rule, x) => { if (typeof x !== 'string' || !rule.test(x)) throw 0; return x; };
+    const trips = d.trips.map(t => ({ id: good(ID, t.id), code: good(COUNTRY, t.code), landedAt: time(t.landedAt), endedAt: t.endedAt === null ? null : time(t.endedAt), demo: false }));
+    const ids = new Set(trips.map(t => t.id)), photos = [];
+    for (const p of d.photos) {
+      if (!ids.has(p.tripId)) throw 0;
+      const [size, selfie] = p.sizes;
+      if (!(size > 0) || !(selfie >= 0) || at + size + selfie > file.size) throw 0;
+      photos.push({ id: good(ID, p.id), tripId: p.tripId, code: good(COUNTRY, p.code), at: time(p.at), caption: String(p.caption ?? '').slice(0, 120), sample: false,
+        photo: await file.slice(at, at + size).arrayBuffer(), selfie: selfie ? await file.slice(at + size, at + size + selfie).arrayBuffer() : null });
+      at += size + selfie;
+    }
+    const regions = {}, split = {}, covers = {};
+    for (const [code, ticks] of Object.entries(d.regions)) regions[good(COUNTRY, code)] = Object.fromEntries(Object.entries(ticks).map(([name, on]) => [name, on ? 1 : 0]));
+    for (const [code, names] of Object.entries(d.split ?? {})) split[good(COUNTRY, code)] = names.map(String);
+    for (const [key, id] of Object.entries(d.covers)) covers[good(/^\d{1,6}-[A-Z]{2}$/, key)] = good(ID, id);
+    return { home: good(COUNTRY, d.home), visited: d.visited.map(c => good(COUNTRY, c)), trips, photos, regions, split, covers };
+  } catch { throw new Error(BROKEN); }
+}
+
+/** Adds a backup to what's already here. Nothing here is removed or replaced. Returns the new state and the photos to add. */
+export function mergeBackup(state, photos, b) {
+  const empty = !state.trips.some(t => !t.demo) && !state.visited.length;
+  const tripIds = new Set(state.trips.map(t => t.id)), photoIds = new Set(photos.map(p => p.id));
+  const busy = state.trips.some(t => !t.endedAt && !t.demo);
+  const last = id => Math.max(0, ...b.photos.filter(p => p.tripId === id).map(p => p.at));
+  // Only one trip can be under way, and the one on this phone wins.
+  const trips = b.trips.filter(t => !tripIds.has(t.id)).map(t => busy && !t.endedAt ? { ...t, endedAt: Math.max(t.landedAt, last(t.id)) } : t);
+  const regions = { ...state.regions }, split = { ...state.split };
+  for (const code in b.regions) regions[code] = { ...b.regions[code], ...regions[code] };
+  for (const code in b.split) split[code] ??= b.split[code];
+  const open = trips.findLast(t => !t.endedAt);
+  return {
+    state: { ...state, home: empty ? b.home : state.home, current: open ? open.code : state.current, regions, split, covers: { ...b.covers, ...state.covers },
+      visited: [...new Set([...state.visited, ...b.visited])], trips: [...state.trips, ...trips].sort((x, y) => x.landedAt - y.landedAt) },
+    photos: b.photos.filter(p => !photoIds.has(p.id)),
+  };
+}
