@@ -6,7 +6,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2026-12-28.2';
+const VERSION = '2026-12-28.3';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -29,6 +29,9 @@ addEventListener('unhandledrejection', e => { lastError = String(e.reason?.messa
 
 const cross = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
 
+// The app's address. It moved here from GitHub Pages, and the old copy stays up so people can bring their photos across.
+const LIVE = 'https://arrivory.pages.dev/';
+const isLive = location.href.startsWith(LIVE), isOld = location.hostname.endsWith('.github.io');
 const canStream = !!navigator.mediaDevices?.getUserMedia;
 let problem = '', where = '', checking = false;
 
@@ -136,15 +139,16 @@ const view = `<svg viewBox="0 0 400 230" role="img" aria-label="A coastline seen
 
 function renderToday() {
   const now = Date.now(), trip = activeTrip(data.state), s = data.state;
+  const movedCard = isOld ? movedTip() : '', tip = isOld ? '' : installTip();
   const top = `<div class="top"><h1>Today</h1><button class="gear" data-do="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button></div>
-    ${problem ? `<p class="problem" role="alert">${esc(problem)}</p>` : ''}`;
+    ${problem ? `<p class="problem" role="alert">${esc(problem)}</p>` : ''}${movedCard}`;
   const place = `<ul class="list"><li><button class="row" data-do="check" ${checking ? 'disabled' : ''}><span>${s.locationOn ? 'Check my country' : 'Turn on location'}<small role="status">${esc(where || (s.locationOn ? 'Checked each time you open the app' : 'So the app knows when you land'))}</small></span><span class="chev"></span></button></li></ul>`;
   const manual = '<li><button class="row" data-do="where"><span>Set my country by hand<small>For when location is off or wrong</small></span><span class="chev"></span></button></li></ul>';
   if (!trip) {
     const setUp = s.ready || s.locationOn || s.trips.length || s.visited.length;
     const back = allTrips().find(t => !t.trip.demo && t.trip.endedAt && now - t.trip.endedAt < 30 * 864e5);
     const ready = back ? `<ul class="list"><li><button class="row" data-do="trip-recap" data-trip="${esc(back.trip.id)}"><span>Your ${esc(tripTitle(back))} recap is ready<small>Turn it into a post</small></span><span class="chev"></span></button></li></ul>` : '';
-    $('today').innerHTML = `${top}${installTip()}${ready}<div class="card welcome">${view}<div><h2>${setUp ? 'Ready for your next trip' : 'Welcome to Arrivory'}</h2>
+    $('today').innerHTML = `${top}${tip}${ready}<div class="card welcome">${view}<div><h2>${setUp ? 'Ready for your next trip' : 'Welcome to Arrivory'}</h2>
       <p class="dim">Your trip starts when you land in a new country and open Arrivory. You'll have ${WINDOW_HOURS} hours to take a photo, and the window opens again at the same time each day you're there.</p></div></div>
       ${setUp ? '' : `<h3>Set up</h3><ul class="list"><li><label class="row" for="setup-home">Home country<select id="setup-home">${countryOptions(s.home)}</select></label></li></ul>`}
       ${place.replace('</ul>', manual)}
@@ -177,7 +181,7 @@ function renderToday() {
     ${mine ? `<li><button class="row" data-do="trip-recap" data-trip="${esc(trip.id)}"><span>Make a post from this trip</span><span class="chev"></span></button></li>` : ''}
     ${trip.demo ? '<li><button class="row tint" data-do="skip">Skip ahead 8 hours</button></li><li><button class="row red" data-do="end">End practice and delete its photos</button></li>'
       : mine ? '' : '<li><button class="row red" data-do="passing">Just passing through</button></li>'}</ul>
-    ${trip.demo ? '' : place.replace('</ul>', manual) + installTip()}`;
+    ${trip.demo ? '' : place.replace('</ul>', manual) + tip}`;
   if ($('days')) $('days').scrollLeft = 1e6;
 }
 
@@ -191,6 +195,7 @@ $('today').addEventListener('click', async e => {
   if (act === 'score') openPlaces();
   if (act === 'where') { $('where-country').value = data.state.current ?? data.state.home; $('where').showModal(); }
   if (act === 'install') { const ask = installPrompt; installPrompt = null; ask.prompt(); await ask.userChoice; render(); }
+  if (act === 'move-backup') $('backup').click();
   if (act === 'hide-tip') { data.state.tipHidden = true; await save(); render(); }
   if (act === 'demo') { await beginDemo('ES'); render(); }
   if (act === 'camera') openCamera();
@@ -230,6 +235,18 @@ const agent = navigator.userAgent;
 const isApple = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
 const isInstalled = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const insideApp = /Instagram|FBAN|FBAV|FB_IAB|Snapchat|musical_ly|TikTok|BytedanceWebview|LinkedInApp/i.test(agent);
+
+const hasRealData = () => data.state.visited.length > 0 || data.state.trips.some(t => !t.demo);
+
+/** Shown on the old address only. Photos belong to the address they were taken on, so they have to be carried over. */
+function movedTip() {
+  const link = `<a class="big" href="${LIVE}" target="_blank" rel="noopener">Open the new Arrivory</a>`, app = isApple ? 'Safari' : 'your browser';
+  if (!hasRealData()) return `<div class="card"><h2>Arrivory has moved</h2><p>Its new address is ${LIVE.replace(/^https:|\//g, '')}. Use that one from now on, and delete this copy.</p>${link}</div>`;
+  const done = data.state.backedUp;
+  return `<div class="card"><h2>Arrivory has moved</h2><p>Your trips and photos need to come with you. It takes about a minute.</p>
+    <ol class="steps"><li>Back up here${isApple ? ' and choose Save to Files' : ''}.</li><li>Open ${LIVE.replace(/^https:|\//g, '')} in ${app} and add it to your Home Screen.</li><li>In the new app, open Settings, tap Restore from a backup and pick the file.</li><li>Check your photos are there, then delete this copy.</li></ol>
+    <button class="big${done ? ' soft' : ''}" data-do="move-backup">${done ? 'Back up again' : 'Back up my trips and photos'}</button><p class="dim" id="move-status" role="status">${done ? `Last backed up ${longDate(done)}, ${clock(done)}. Anything you add here after that needs a new backup.` : ''}</p>${done ? link : ''}</div>`;
+}
 
 /** Safari and the Home Screen app keep separate photos on an iPhone, so people need this before their first trip. */
 function installTip() {
@@ -844,8 +861,6 @@ async function drawScore(d) {
   return paintScore({ ...d, stamps, more: list.length - shown.length });
 }
 
-const LIVE = 'https://tomhamlett7-lgtm.github.io/Arrivory/';
-const isLive = location.href.toLowerCase().startsWith(LIVE.toLowerCase());
 let toBeat = 0, card = null;
 
 /** Friends arrive on a link ending #beat-14. #score opens the picker with nobody to beat. */
@@ -916,7 +931,7 @@ async function addSamples() {
 
 // Your data
 
-const setStatus = text => { $('data-status').textContent = text; };
+const setStatus = text => { $('data-status').textContent = text; if ($('move-status')) $('move-status').textContent = text; };
 const showBackupDate = () => { $('backup-when').textContent = data.state.backedUp ? `Last backed up ${longDate(data.state.backedUp)}` : 'Never backed up'; };
 
 $('backup').onclick = async () => {
@@ -934,7 +949,8 @@ $('backup').onclick = async () => {
   data.state.backedUp = Date.now();
   await save();
   showBackupDate();
-  setStatus('Backup made. It has your photos in it, so only share it with people you trust.');
+  if (isOld) renderToday();
+  else setStatus('Backup made. It has your photos in it, so only share it with people you trust.');
 };
 
 $('file-backup').addEventListener('change', async e => {
@@ -993,6 +1009,8 @@ $('home-country').onchange = async e => { data.state.home = e.target.value; awai
 $('version').textContent = `Arrivory test version ${VERSION}`;
 $('destination').innerHTML = $('where-country').innerHTML = $('places-home').innerHTML = $('home-country').innerHTML = countryOptions();
 try { await openStore(); } catch { problem = "This browser isn't letting Arrivory save, so anything you add will go when you close the page."; }
+// Someone new on the old address goes straight to the new one, along with any challenge link they followed.
+if (isOld && !hasRealData() && !isInstalled() && !problem) location.replace(LIVE + location.hash);
 // Clears photos left behind by demos that have already ended.
 if (data.state.trips.some(t => t.demo && t.endedAt && !t.id.startsWith('sample-'))) await removeDemo(false, activeTrip(data.state));
 $('home-country').value = data.state.home;

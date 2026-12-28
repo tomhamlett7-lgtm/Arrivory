@@ -4,11 +4,9 @@ A travel photo diary web app. Landing in a new country starts a 16-hour window t
 
 ## See it live
 
-1. In this repository, open **Settings**, scroll to **Danger Zone** and change the visibility to public. GitHub Pages needs a public repository on the free plan.
-2. Open **Settings**, then **Pages**. Under **Branch**, choose `main` and `/ (root)`, then press **Save**.
-3. Wait a minute or two, then open <https://tomhamlett7-lgtm.github.io/Arrivory/>.
+<https://arrivory.pages.dev/>. Cloudflare Pages puts every push to `main` live there. The first address, on GitHub Pages, still works: it sends new visitors on and helps existing ones move their photos.
 
-On an iPhone, open that link in Safari and choose Share, then Add to Home Screen.
+On an iPhone, open the link in Safari and choose Share, then Add to Home Screen.
 
 ## How it works
 
