@@ -5,6 +5,8 @@ const URL = 'https://eoxpxogtbagjplwzlyjz.supabase.co', KEY = 'sb_publishable_QU
 
 /** Turn this on once emails can be sent and privacy.html is up. */
 const OPEN = false;
+// Until then, opening the app at #accounts turns it on for that tab only, for testing.
+try { if (location.hash === '#accounts') sessionStorage.setItem('accounts', 'on'); } catch { /* no storage, no test */ }
 export const accountsOn = () => { try { return OPEN || sessionStorage.getItem('accounts') === 'on'; } catch { return OPEN; } };
 
 /** The words people agree to. A copy is kept with their choice, so change them here and nowhere else. */

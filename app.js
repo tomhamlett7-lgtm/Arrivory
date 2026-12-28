@@ -8,7 +8,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2026-12-28.4';
+const VERSION = '2026-12-28.5';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -1103,6 +1103,7 @@ $('delete-account').onclick = e => {
   step(b, 'account-status', async () => { await deleteAccount(); showAccount(); });
 };
 if (accountsOn()) finishAccount().catch(() => {});
+if (location.hash === '#accounts' && !account()) openAccount(); // the testing link
 
 // Your data
 
