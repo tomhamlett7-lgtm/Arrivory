@@ -68,12 +68,12 @@ export const toBlob = canvas => new Promise((ok, no) => {
 });
 export const toJpeg = async canvas => (await toBlob(canvas)).arrayBuffer();
 
-/** Shrinks a photo to a sensible size. This also drops hidden details such as its GPS position. */
+/** Shrinks a photo to a sensible size, still sharp enough to print on an A5 page. This also drops hidden details such as its GPS position. */
 export async function shrink(file) {
   const src = URL.createObjectURL(file);
   try {
     const img = await loadImage(src);
-    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(img.naturalWidth * scale);
     canvas.height = Math.round(img.naturalHeight * scale);

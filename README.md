@@ -14,6 +14,8 @@ On an iPhone, open the link in Safari and choose Share, then Add to Home Screen.
 - `app.js`: the screens
 - `store.js`: saving trips and photos
 - `backup.js`: backup files, and restoring them
+- `book.js`: travel books, as A5 pages and a PDF for printing
+- `account.js`: signing in with a code sent by email. Switched off with `OPEN` until emails can be sent
 - `pictures.js`: the sample pictures and the Instagram formats
 - `map.js`: the world map
 - `stamps.js`: the passport-style stamps

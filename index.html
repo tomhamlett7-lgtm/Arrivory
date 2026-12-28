@@ -93,6 +93,11 @@
   <header><span></span><h2 id="settings-title">Settings</h2><button data-close class="strong">Done</button></header>
   <ul class="list"><li><label class="row" for="home-country">Home country<select id="home-country"></select></label></li></ul>
   <p class="note">You won't be asked for photos at home.</p>
+  <div id="account-settings" hidden><h3>Account</h3>
+    <ul class="list"><li><div class="row"><span>Signed in as</span><span class="end" id="account-who"></span></div></li>
+      <li><button class="row" id="account-offers" role="switch"><span>Flight and travel offers<small>By email. Some are paid adverts</small></span><i class="toggle"></i></button></li>
+      <li><button class="row tint" id="sign-out">Sign out</button></li><li><button class="row red" id="delete-account">Delete my account</button></li></ul>
+    <p id="account-status" class="note" role="status"></p></div>
   <h3>Your data</h3>
   <ul class="list"><li><button class="row" id="backup"><span class="tint">Back up my trips and photos<small id="backup-when"></small></span></button></li>
     <li><label for="file-backup" class="row tint" role="button" tabindex="0">Restore from a backup</label></li>
@@ -108,6 +113,26 @@
   <ul class="list"><li><button class="row tint" id="samples">Add a sample year</button></li><li id="clear-row"><button class="row red" id="clear-demo">Remove all practice trips</button></li></ul>
   <p class="note">Photos you take on a practice trip are deleted when it ends.</p>
   <p class="note" id="version"></p>
+</dialog>
+<dialog id="account" aria-labelledby="account-title">
+  <header><button data-close>Not now</button><h2 id="account-title">Sign in</h2><span></span></header>
+  <form id="account-email" novalidate><p>Enter your email and we'll send you a code. New here? This makes your account too.</p>
+    <ul class="list"><li><input id="email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="Email address" aria-label="Email address"></li></ul>
+    <label class="check"><input id="offers" type="checkbox"><span id="offers-words"></span></label>
+    <button class="big">Send my code</button>
+    <p class="note">Your account holds your email and your choice above. Photos, trips and location stay on this phone. <a href="privacy.html" target="_blank" rel="noopener">Privacy notice</a></p></form>
+  <form id="account-code" novalidate hidden><p>We sent a code to <b id="sent-to"></b>. It can take a minute, and may be in your junk folder.</p>
+    <ul class="list"><li><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email" aria-label="Code from the email"></li></ul>
+    <button class="big">Sign in</button><button type="button" class="plain" id="account-again">Use another email or send a new code</button></form>
+  <p id="account-problem" class="problem" role="alert"></p>
+</dialog>
+<dialog id="book" aria-labelledby="book-title">
+  <header><span></span><h2 id="book-title"></h2><button data-close class="strong">Done</button></header>
+  <div id="book-pages" class="pages" tabindex="0" role="group" aria-label="Pages"></div>
+  <p id="book-about" class="dim"></p>
+  <ul class="list"><li><input id="book-message" maxlength="160" autocomplete="off" placeholder="Add a message inside, such as For Sam" aria-label="Message inside the book"></li></ul>
+  <button class="big" id="book-make">Make the print file</button>
+  <p id="book-status" class="dim" role="status"></p>
 </dialog>
 <dialog id="play" aria-label="Year in photos"></dialog>
 <script type="module" src="app.js"></script>

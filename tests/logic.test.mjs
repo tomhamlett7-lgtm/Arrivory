@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as L from '../logic.js';
 import * as B from '../backup.js';
+import { pagesOf, makePdf } from '../book.js';
 
 const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime();
 const rings = L.readBorders(JSON.parse(readFileSync(new URL('../borders.json', import.meta.url))));
@@ -237,4 +238,25 @@ test('each trip with photos gets its own recap, newest first', () => {
   assert.deepEqual(list.at(-1).photos.map(p => p.id), ['1', '2']);
   assert.deepEqual(list.map(t => t.again), [false, true, false, true]);
   assert.equal(list[0].year, 2028);
+});
+
+test('books have an even number of inside pages, 20 or more, with pairs facing each other', () => {
+  const photo = {};
+  for (const isTrip of [true, false]) for (const sizes of [[1], [5], [12], [1, 2, 3], [40, 1]]) {
+    const pages = pagesOf({ isTrip, places: sizes.map(n => ({ photos: Array(n).fill(photo) })) }), inside = pages.length - 2;
+    assert.ok(inside >= 20 && inside % 2 === 0, `${isTrip} ${sizes}: ${inside}`);
+    assert.equal(pages[0].kind, 'front'); assert.equal(pages.at(-1).kind, 'back');
+    assert.equal(pages.filter(p => p.kind === 'photo').length, sizes.reduce((a, b) => a + b));
+    // An even inside page is on the left.
+    pages.forEach((p, i) => { if (['map', 'words'].includes(p.kind)) assert.equal(i % 2, 0, p.kind); });
+  }
+});
+
+test('the PDF points at every object correctly', async () => {
+  const jpeg = new Uint8Array([255, 216, 0, 200, 255, 217]).buffer;
+  const pdf = Buffer.from(await new Blob(makePdf([{ jpeg, w: 2, h: 3 }, { jpeg, w: 2, h: 3 }])).arrayBuffer()).toString('latin1');
+  const table = +pdf.match(/startxref\n(\d+)/)[1];
+  assert.equal(pdf.slice(table, table + 4), 'xref');
+  [...pdf.slice(table).matchAll(/(\d{10}) 00000 n/g)].forEach(([, at], i) => assert.ok(pdf.slice(+at).startsWith(`${i + 1} 0 obj`)));
+  assert.match(pdf, /\/Count 2/);
 });

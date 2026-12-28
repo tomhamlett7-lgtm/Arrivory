@@ -15,10 +15,23 @@ export function countryView(rings) {
   return { west: west - x, east: east + x, top: top + y, bottom: bottom - y, tall: Math.min(3, 1 / Math.cos((top + bottom) / 2 * Math.PI / 180)), max: 300 };
 }
 
-export function drawMap(canvas, rings, visited, colours, { west, east, top, bottom, tall, max = Infinity } = WORLD) {
-  const w = canvas.clientWidth;
+/** The part of the world around the countries in `codes`, filling a space `ratio` times as tall as it is wide where it can. */
+export function aroundView(rings, codes, ratio) {
+  const chief = {};
+  for (const r of rings) if (codes.has(r.code) && !(chief[r.code] && area(chief[r.code]) >= area(r))) chief[r.code] = r;
+  const list = Object.values(chief);
+  if (!list.length) return WORLD;
+  let west = Math.min(...list.map(r => r.w)) - 8, east = Math.max(...list.map(r => r.e)) + 8, bottom = Math.min(...list.map(r => r.s)) - 6, top = Math.max(...list.map(r => r.n)) + 6;
+  if (east - west > 200) return WORLD;
+  const tall = Math.min(2, 1 / Math.cos((top + bottom) / 2 * Math.PI / 180)), wide = Math.max(east - west, (top - bottom) * tall / ratio), high = wide * ratio / tall;
+  const x = (east + west) / 2, y = (top + bottom) / 2;
+  return { west: x - wide / 2, east: x + wide / 2, top: Math.min(WORLD.top, y + high / 2), bottom: Math.max(WORLD.bottom, y - high / 2), tall };
+}
+
+export function drawMap(canvas, rings, visited, colours, { west, east, top, bottom, tall, max = Infinity, width } = WORLD) {
+  const w = width ?? canvas.clientWidth; // a width is given when the map is for print
   if (!w) return;
-  const k = Math.min(w / (east - west), max / ((top - bottom) * tall)), h = (top - bottom) * k * tall, left = (w - (east - west) * k) / 2, dpr = Math.min(3, devicePixelRatio || 1);
+  const k = Math.min(w / (east - west), max / ((top - bottom) * tall)), h = (top - bottom) * k * tall, left = (w - (east - west) * k) / 2, dpr = width ? 1 : Math.min(3, devicePixelRatio || 1);
   canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
   canvas.style.height = h + 'px';
   const c = canvas.getContext('2d');

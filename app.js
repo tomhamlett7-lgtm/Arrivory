@@ -1,12 +1,14 @@
 import { WINDOW_HOURS, newState, activeTrip, arrive, startDemo, skipAhead, windowAt, photoOnDay, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, toBlob, toJpeg, shrink } from './store.js';
 import { drawScene, FORMATS, drawScore as paintScore } from './pictures.js';
-import { drawMap, countryView } from './map.js';
+import { drawMap, countryView, aroundView } from './map.js';
+import { account, accountsOn, sendCode, signIn, setOffers, finishAccount, signOut, deleteAccount, OFFERS } from './account.js';
+import { pagesOf, drawPage, makePdf } from './book.js';
 import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2026-12-28.3';
+const VERSION = '2026-12-28.4';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -185,12 +187,18 @@ function renderToday() {
   if ($('days')) $('days').scrollLeft = 1e6;
 }
 
+// Real trips need an account. Practice trips, the map and the score don't.
+const REAL = ['check', 'where', 'camera'];
 $('today').addEventListener('click', async e => {
-  const b = e.target.closest('button'), trip = activeTrip(data.state);
+  const b = e.target.closest('button'), trip = activeTrip(data.state), picker = e.target.closest('label[for^=file-]');
+  if ((picker || REAL.includes(b?.dataset.do)) && !trip?.demo && accountsOn() && !account()) {
+    e.preventDefault();
+    return openAccount(() => b?.isConnected ? b.click() : document.querySelector(`[data-do="${b?.dataset.do}"]`)?.click());
+  }
   if (!b) return;
   if (b.dataset.open) return openDetail(data.photos.find(p => p.id === b.dataset.open));
   const act = b.dataset.do;
-  if (act === 'settings') { showBackupDate(); $('settings').showModal(); $('settings').scrollTop = 0; }
+  if (act === 'settings') { showBackupDate(); showAccount(); $('settings').showModal(); $('settings').scrollTop = 0; }
   if (act === 'check') checkCountry();
   if (act === 'score') openPlaces();
   if (act === 'where') { $('where-country').value = data.state.current ?? data.state.home; $('where').showModal(); }
@@ -345,7 +353,7 @@ async function startCamera(facingMode, turn) {
 /** The current picture, cut to the 3:4 shape seen on screen. */
 function grab() {
   const video = $('viewfinder'), w = video.videoWidth, h = video.videoHeight, cw = Math.min(w, h * 3 / 4), ch = cw * 4 / 3;
-  const canvas = document.createElement('canvas'), scale = Math.min(1, 1600 / ch);
+  const canvas = document.createElement('canvas'), scale = Math.min(1, 2400 / ch);
   canvas.width = Math.round(cw * scale); canvas.height = Math.round(ch * scale);
   canvas.getContext('2d').drawImage(video, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
   return canvas;
@@ -494,7 +502,9 @@ function renderRecap() {
       ${isTrip && showing.photos.some(p => p.selfie) ? `<button class="row" id="selfies" role="switch" aria-checked="${selfies}"><span>Show selfies<small>On the full-size photos</small></span><i class="toggle"></i></button>` : ''}</div>
     <div class="card"><div><h2>Pick a format</h2><p class="dim">These suit ${isTrip ? plural(n, 'photo') : countries(n)}.</p></div>
       <div class="formats">${options.map((f, i) => `<button data-format="${f}" aria-pressed="${f === format}"><span data-preview="${f}"></span><span>${FORMATS[f].name}<small>${i ? '' : 'Best fit'}</small></span></button>`).join('')}</div></div>
-    <div class="card" id="result"></div>`;
+    <div class="card" id="result"></div>
+    <div class="card"><div class="book-row"><div class="book-cover" id="book-cover"></div><div><h2>${isTrip ? 'Trip book' : `${y.year} travel book`}</h2><p class="dim">Every photo from this ${isTrip ? 'trip' : 'year'}, laid out to print. Good as a gift${isTrip ? ' for whoever came with you' : ''}.</p></div></div><button class="big soft" id="open-book">Look inside</button></div>`;
+  paintCover();
   makePictures(showing, options);
 }
 
@@ -550,6 +560,7 @@ $('recap').addEventListener('click', async e => {
   if (b.dataset.recap) { recapView = b.dataset.recap; format = null; renderRecap(); document.querySelector(`[data-recap="${recapView}"]`).focus(); }
   if ('play' in b.dataset) play(showing);
   if (b.id === 'share') navigator.share({ files: made.files }).catch(() => {});
+  if (b.id === 'open-book') openBook();
   if (b.id === 'selfies') { selfies = !selfies; redrawRecap('#selfies'); }
   if (b.dataset.cover) openCover(yearsOf(data.photos, data.state.covers).find(x => x.year === recapYear).countries.find(c => c.code === b.dataset.cover));
   if (b.dataset.pick) {
@@ -928,6 +939,170 @@ async function addSamples() {
   $('settings').close();
   render();
 }
+
+// Travel books
+
+let book = null, bookTurn = 0, bookFile = null;
+const picture = memo => src => memo[src] ||= loadImage(src);
+
+/** Everything a book needs, from the trip or year open in Recap. */
+async function planBook() {
+  const isTrip = recapView === 'trips', t = allTrips().find(x => x.trip.id === recapTrip), y = yearsOf(data.photos, data.state.covers).find(x => x.year === recapYear);
+  await loadRegions();
+  const codes = isTrip ? [t.code] : y.countries.map(c => c.code), first = firstLandings();
+  await loadArt(codes);
+  const key = isTrip ? t.trip.id : String(y.year), post = isTrip ? tripPost(t) : yearPost(y);
+  const picStamp = code => stampPicture(code, countryName(code), stampNote(code, first), art[code], finished(code));
+  const page = p => ({ photo: photoUrl(p), selfie: p.selfie ? photoUrl(p, 'selfie') : null, heading: `Day ${tripDay(p)}`, date: longDate(p.at), caption: p.caption });
+  const shapes = isTrip ? await regionShapes(t.code).catch(() => null) : await borders().catch(() => null);
+  const mine = isTrip ? new Set(explored(t.code)) : new Set(codes), colours = { land: '#d9dce3', tint: '#1f4fbf', card: '#fff' };
+  const days = isTrip ? Math.max(...post.photos.map(tripDay)) : post.photos.length;
+  return { key, isTrip, title: post.title, subtitle: isTrip ? post.count : post.about, message: data.state.bookMessages?.[key] ?? '',
+    cover: photoUrl(isTrip ? post.photos[0] : y.countries[0].cover), stamps: codes.slice(0, 9).map(picStamp), outline: isTrip ? art[t.code] : '',
+    mapTitle: isTrip ? countryName(t.code) : `Places in ${y.year}`,
+    drawMap: (width, max) => {
+      if (!shapes) return null;
+      const canvas = document.createElement('canvas'), view = isTrip ? countryView(shapes) : aroundView(shapes, mine, max / width);
+      drawMap(canvas, isTrip ? shapes : shapes.filter(r => r.code !== 'AQ'), mine, colours, { ...view, width, max });
+      return canvas;
+    },
+    facts: isTrip ? [[days, days === 1 ? 'day' : 'days'], [post.photos.length, post.photos.length === 1 ? 'photo' : 'photos'], ...(mine.size ? [[mine.size, mine.size === 1 ? 'region explored' : 'regions explored']] : [])]
+      : [[codes.length, codes.length === 1 ? 'country' : 'countries'], [post.photos.length, post.photos.length === 1 ? 'photo' : 'photos'], [percentText(completion(data.state)), 'of the world so far']],
+    places: isTrip ? [{ photos: post.photos.map(page) }] : y.countries.map(c => ({ name: countryName(c.code), note: plural(c.photos.length, 'photo'), stamp: picStamp(c.code), photos: c.photos.map(page) })) };
+}
+
+async function paintCover() {
+  const turn = making;
+  try {
+    const b = await planBook(), canvas = await drawPage(b, { kind: 'front' }, loadImage, .17);
+    if (turn === making || $('book-cover')?.childElementCount === 0) $('book-cover')?.replaceChildren(canvas);
+  } catch { /* the card still works without its picture */ }
+}
+
+let bookWatch = null;
+async function openBook() {
+  const turn = ++bookTurn;
+  bookFile = null;
+  $('book-title').textContent = `${showing.title} book`;
+  $('book-pages').innerHTML = ''; $('book-about').textContent = 'Laying out your pages…'; $('book-status').textContent = '';
+  $('book-make').textContent = 'Make the print file'; $('book-make').disabled = true;
+  $('book').showModal(); $('book').scrollTop = 0;
+  try { book = await planBook(); } catch { $('book-about').textContent = "The book couldn't be laid out. Close this and try again."; return; }
+  if (turn !== bookTurn) return;
+  $('book-message').value = book.message;
+  const pages = pagesOf(book), notes = pages.filter(p => p.kind === 'notes').length, photos = pages.filter(p => p.kind === 'photo').length;
+  $('book-about').textContent = `A5 softcover, ${pages.length - 2} pages inside.${photos < 8 ? ` Books look best with 8 or more photos. This has ${photos}, so ${notes} pages are left for notes.` : ''}`;
+  bookWatch?.disconnect();
+  // Pages are drawn as they come into view, so a long book opens as fast as a short one.
+  bookWatch = new IntersectionObserver(list => list.forEach(async i => {
+    if (!i.isIntersecting || i.target.dataset.drawn) return;
+    i.target.dataset.drawn = 1;
+    try { const canvas = await drawPage(book, pages[i.target.dataset.page], loadImage, .3); i.target.replaceChildren(canvas); } catch { delete i.target.dataset.drawn; }
+  }), { root: $('book-pages'), rootMargin: '0px 400px' });
+  $('book-pages').innerHTML = pages.map((p, i) => `<div data-page="${i}" role="img" aria-label="${i === 0 ? 'Front cover' : i === pages.length - 1 ? 'Back cover' : `Page ${i}`}"></div>`).join('');
+  for (const el of $('book-pages').children) bookWatch.observe(el);
+  $('book-make').disabled = false;
+}
+
+$('book-message').addEventListener('change', async e => {
+  if (!book) return;
+  book.message = e.target.value.trim();
+  (data.state.bookMessages ??= {})[book.key] = book.message;
+  bookFile = null; $('book-make').textContent = 'Make the print file'; $('book-status').textContent = '';
+  const el = $('book-pages').children[1];
+  if (el) el.replaceChildren(await drawPage(book, { kind: 'title' }, loadImage, .3));
+  await save();
+});
+
+$('book-make').onclick = async () => {
+  if (bookFile) {
+    // Straight after a tap, because Safari only opens the share menu then.
+    if (isApple && navigator.canShare?.({ files: [bookFile] })) return navigator.share({ files: [bookFile] }).catch(() => {});
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(bookFile), download: bookFile.name });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return;
+  }
+  const turn = bookTurn, b = { ...book }, pages = pagesOf(b), done = [], load = picture({});
+  $('book-make').disabled = true;
+  try {
+    for (const p of pages) {
+      $('book-status').textContent = `Making page ${done.length + 1} of ${pages.length}…`;
+      const canvas = await drawPage(b, p, p.kind === 'photo' || p.kind === 'words' ? loadImage : load);
+      done.push({ jpeg: await toJpeg(canvas), w: canvas.width, h: canvas.height });
+      canvas.width = canvas.height = 0; // hands the memory back before the next page
+      if (turn !== bookTurn) return;
+    }
+    if (book.message !== b.message) throw new Error('changed');
+    bookFile = new File(makePdf(done), `arrivory-${b.title.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-')}-book.pdf`, { type: 'application/pdf' });
+    $('book-make').textContent = 'Save or send the file';
+    $('book-status').textContent = `Ready, ${(bookFile.size / 1e6).toFixed(0) || 1} MB. You can't order a printed copy in the app yet, but any printer that takes an A5 PDF can print this.`;
+  } catch { $('book-status').textContent = "The file couldn't be finished. Try again."; }
+  $('book-make').disabled = false;
+};
+$('book').addEventListener('close', () => { bookTurn++; bookWatch?.disconnect(); $('book-pages').innerHTML = ''; book = bookFile = null; });
+
+// Your account
+
+let afterSignIn = null, accountEmail = '';
+$('offers-words').textContent = OFFERS;
+
+function openAccount(then) {
+  afterSignIn = then;
+  $('account-email').hidden = false; $('account-code').hidden = true;
+  $('account-problem').textContent = ''; $('code').value = '';
+  $('account').showModal();
+}
+function showAccount() {
+  const me = accountsOn() && account();
+  $('account-settings').hidden = !me;
+  if (!me) return;
+  $('account-who').textContent = me.email;
+  $('account-offers').setAttribute('aria-checked', !!(me.unsaved ?? me.offers));
+  $('account-status').textContent = '';
+  $('delete-account').textContent = 'Delete my account'; delete $('delete-account').dataset.sure;
+}
+/** Runs one account step with its button switched off, and shows what went wrong. */
+async function step(button, problemAt, work) {
+  if (button.disabled) return;
+  button.disabled = true; $(problemAt).textContent = '';
+  try { await work(); } catch (e) { $(problemAt).textContent = e.message; if (problemAt === 'account-status' && !account()) $('account-settings').hidden = true; }
+  button.disabled = false;
+}
+$('account-email').addEventListener('submit', e => {
+  e.preventDefault();
+  step(e.submitter ?? e.target.querySelector('.big'), 'account-problem', async () => {
+    accountEmail = $('email').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)) throw new Error("That email address doesn't look right.");
+    await sendCode(accountEmail);
+    $('sent-to').textContent = accountEmail;
+    $('account-email').hidden = true; $('account-code').hidden = false; $('code').focus();
+  });
+});
+$('account-code').addEventListener('submit', e => {
+  e.preventDefault();
+  step(e.target.querySelector('.big'), 'account-problem', async () => {
+    const code = $('code').value.replace(/\D/g, '');
+    if (code.length < 6) throw new Error('Type the whole code from the email.');
+    await signIn(accountEmail, code, $('offers').checked);
+    const then = afterSignIn;
+    $('account').close();
+    then?.();
+  });
+});
+$('account-again').onclick = () => { $('account-email').hidden = false; $('account-code').hidden = true; $('code').value = ''; $('account-problem').textContent = ''; };
+$('account').addEventListener('close', () => { afterSignIn = null; });
+$('account-offers').onclick = e => step(e.currentTarget, 'account-status', async () => {
+  const on = $('account-offers').getAttribute('aria-checked') !== 'true';
+  await finishAccount(); await setOffers(on); showAccount();
+  $('account-status').textContent = on ? 'Offers are on.' : "Offers are off. You won't get any more.";
+});
+$('sign-out').onclick = async () => { await signOut(); showAccount(); };
+$('delete-account').onclick = e => {
+  const b = e.currentTarget;
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to delete it for good'; $('account-status').textContent = 'This deletes your email from Arrivory. Photos on this phone stay.'; return; }
+  step(b, 'account-status', async () => { await deleteAccount(); showAccount(); });
+};
+if (accountsOn()) finishAccount().catch(() => {});
 
 // Your data
 
