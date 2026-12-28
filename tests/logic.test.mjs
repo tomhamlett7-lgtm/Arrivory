@@ -48,19 +48,6 @@ test('the window keeps its clock time when the clocks change', () => {
   for (const d of [24, 25, 26]) assert.equal(L.windowAt(u, at(2026, 10, d, 11)).opens, at(2026, 10, d, 10));
 });
 
-test('skipping ahead moves the demo on without touching real trips', () => {
-  const s = L.newState('GB'), now = at(2026, 5, 5);
-  const real = L.arrive(s, 'FR', now, 'r'), demo = L.startDemo(s, 'JP', now, 'd');
-  const photos = [{ id: 'p', tripId: 'd', at: now }];
-  assert.equal(L.activeTrip(s), demo);
-  L.skipAhead(demo, photos, 24);
-  assert.equal(L.windowAt(demo, now).day, 2);
-  assert.ok(L.photoOnDay(demo, photos, 1));
-  assert.equal(L.photoOnDay(demo, photos, 2), null);
-  assert.equal(real.landedAt, now);
-  assert.equal(s.current, 'FR');
-});
-
 test('groups the year by country and remembers the picked photo', () => {
   const p = (id, code, when) => ({ id, code, at: when });
   const list = [p('1', 'IT', at(2026, 5, 1)), p('2', 'ES', at(2026, 2, 1)), p('3', 'ES', at(2026, 9, 1)), p('4', 'FR', at(2025, 12, 31, 23))];

@@ -1,6 +1,6 @@
-import { WINDOW_HOURS, newState, activeTrip, arrive, startDemo, skipAhead, windowAt, photoOnDay, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
+import { WINDOW_HOURS, newState, activeTrip, arrive, windowAt, photoOnDay, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, toBlob, toJpeg, shrink } from './store.js';
-import { drawScene, FORMATS, drawScore as paintScore } from './pictures.js';
+import { FORMATS, drawScore as paintScore } from './pictures.js';
 import { drawMap, countryView, aroundView } from './map.js';
 import { account, accountsOn, sendCode, signIn, setOffers, finishAccount, signOut, deleteAccount, OFFERS } from './account.js';
 import { pagesOf, drawPage, makePdf } from './book.js';
@@ -8,7 +8,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2026-12-28.5';
+const VERSION = '2026-12-28.6';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -41,26 +41,17 @@ async function save(change, message = "Your browser couldn't save that change.")
   try { await write(change); problem = ''; return true; } catch { problem = message; return false; }
 }
 
-/** Deletes demo trips and their photos for good. The sample year is kept unless `samples` is true. */
-async function removeDemo(samples = false, keep = null) {
-  const s = data.state, before = s.trips;
-  const gone = new Set(before.filter(t => t.demo && t !== keep && (samples || !t.id.startsWith('sample-'))).map(t => t.id));
-  const old = data.photos.filter(p => gone.has(p.tripId));
-  s.trips = before.filter(t => !gone.has(t.id));
+/** Earlier versions had practice trips and a sample year. Clears them for good, and leaves real trips and photos alone. */
+async function clearPractice() {
+  const s = data.state, gone = s.trips.filter(t => t.demo), ids = new Set(gone.map(t => t.id)), old = data.photos.filter(p => p.sample || ids.has(p.tripId));
+  if (!gone.length && !old.length) return;
+  s.trips = s.trips.filter(t => !t.demo);
+  data.photos = data.photos.filter(p => !old.includes(p));
   for (const key in s.covers) if (old.some(p => p.id === s.covers[key])) delete s.covers[key];
-  if (await save(store => old.forEach(p => store.delete(p.id)), "The practice photos couldn't be deleted. Try again.")) {
-    data.photos = data.photos.filter(p => !gone.has(p.tripId));
-    old.forEach(forgetUrls);
-    // Region ticks made in a demo go too, unless you've really been to that country.
-    const real = completion(s).visited;
-    for (const code of new Set(before.filter(t => gone.has(t.id)).map(t => t.code))) if (!real.has(code)) delete s.regions[code];
-    await save();
-  } else s.trips = before;
-}
-
-async function beginDemo(code) {
-  const trip = startDemo(data.state, code, Date.now(), newId());
-  await removeDemo(false, trip);
+  // Region ticks made on a practice trip go too, unless you've really been to that country.
+  const real = completion(s).visited;
+  for (const { code } of gone) if (!real.has(code)) delete s.regions[code];
+  try { await write(store => old.forEach(p => store.delete(p.id))); } catch { /* tries again next time */ }
 }
 
 // Finding your country
@@ -127,7 +118,6 @@ function render() {
   for (const t of TABS) $(t).hidden = t !== now;
   for (const a of document.querySelectorAll('nav a')) a.hash === '#' + now ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   ({ today: renderToday, diary: renderDiary, recap: renderRecap, world: renderWorld })[now]();
-  $('clear-row').hidden = !data.state.trips.some(t => t.demo);
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); readChallenge(); });
 const go = t => { if (tab() === t) render(); else location.hash = t; };
@@ -148,14 +138,14 @@ function renderToday() {
   const manual = '<li><button class="row" data-do="where"><span>Set my country by hand<small>For when location is off or wrong</small></span><span class="chev"></span></button></li></ul>';
   if (!trip) {
     const setUp = s.ready || s.locationOn || s.trips.length || s.visited.length;
-    const back = allTrips().find(t => !t.trip.demo && t.trip.endedAt && now - t.trip.endedAt < 30 * 864e5);
+    const back = allTrips().find(t => t.trip.endedAt && now - t.trip.endedAt < 30 * 864e5);
     const ready = back ? `<ul class="list"><li><button class="row" data-do="trip-recap" data-trip="${esc(back.trip.id)}"><span>Your ${esc(tripTitle(back))} recap is ready<small>Turn it into a post</small></span><span class="chev"></span></button></li></ul>` : '';
     $('today').innerHTML = `${top}${tip}${ready}<div class="card welcome">${view}<div><h2>${setUp ? 'Ready for your next trip' : 'Welcome to Arrivory'}</h2>
       <p class="dim">Your trip starts when you land in a new country and open Arrivory. You'll have ${WINDOW_HOURS} hours to take a photo, and the window opens again at the same time each day you're there.</p></div></div>
       ${setUp ? '' : `<h3>Set up</h3><ul class="list"><li><label class="row" for="setup-home">Home country<select id="setup-home">${countryOptions(s.home)}</select></label></li></ul>`}
       ${place.replace('</ul>', manual)}
       <h3>Not going anywhere yet?</h3>
-      <ul class="list"><li><button class="row" data-do="demo"><span>Take a practice trip<small>Try it from home. Its photos are deleted when it ends</small></span><span class="chev"></span></button></li><li><button class="row" data-do="score"><span>What's your world score?<small>Tick your countries, then challenge a friend</small></span><span class="chev"></span></button></li></ul>`;
+      <ul class="list"><li><button class="row" data-do="score"><span>What's your world score?<small>Tick your countries, then challenge a friend</small></span><span class="chev"></span></button></li></ul>`;
     return;
   }
   const w = windowAt(trip, now), photo = photoOnDay(trip, data.photos, w.day), left = w.closes - now;
@@ -176,22 +166,21 @@ function renderToday() {
     return `<div class="${d === w.day ? 'today' : ''}"><i>${p ? `<img src="${photoUrl(p)}" alt="Photo taken">` : d === w.day && w.open ? '' : '<span aria-label="Missed">–</span>'}</i>Day ${d}</div>`;
   }).join('');
   const mine = data.photos.some(p => p.tripId === trip.id);
-  $('today').innerHTML = `${top}<div class="card now"><div><h2>${flag(trip.code)} ${esc(countryName(trip.code))}</h2><p class="dim">Day ${w.day}${trip.demo ? ', practice trip' : ''}</p></div>${middle}</div>
+  $('today').innerHTML = `${top}<div class="card now"><div><h2>${flag(trip.code)} ${esc(countryName(trip.code))}</h2><p class="dim">Day ${w.day}</p></div>${middle}</div>
     ${w.day > 1 ? `<div class="card"><h2>This trip</h2><div class="days" id="days">${days}</div></div>` : ''}
     <ul class="list"><li><button class="row" data-do="landing"><span>Landed</span><span class="end chev">${shortDate(trip.landedAt)}, ${clock(trip.landedAt)}</span></button></li>
     ${regions[trip.code] ? `<li><button class="row" data-do="regions"><span>Regions explored</span><span class="end chev">${progress(trip.code).have} of ${progress(trip.code).total}</span></button></li>` : ''}
     ${mine ? `<li><button class="row" data-do="trip-recap" data-trip="${esc(trip.id)}"><span>Make a post from this trip</span><span class="chev"></span></button></li>` : ''}
-    ${trip.demo ? '<li><button class="row tint" data-do="skip">Skip ahead 8 hours</button></li><li><button class="row red" data-do="end">End practice and delete its photos</button></li>'
-      : mine ? '' : '<li><button class="row red" data-do="passing">Just passing through</button></li>'}</ul>
-    ${trip.demo ? '' : place.replace('</ul>', manual) + tip}`;
+    ${mine ? '' : '<li><button class="row red" data-do="passing">Just passing through</button></li>'}</ul>
+    ${place.replace('</ul>', manual)}${tip}`;
   if ($('days')) $('days').scrollLeft = 1e6;
 }
 
-// Real trips need an account. Practice trips, the map and the score don't.
-const REAL = ['check', 'where', 'camera'];
+// Trips need an account. The map and the score don't.
+const NEEDS_ACCOUNT = ['check', 'where', 'camera'];
 $('today').addEventListener('click', async e => {
   const b = e.target.closest('button'), trip = activeTrip(data.state), picker = e.target.closest('label[for^=file-]');
-  if ((picker || REAL.includes(b?.dataset.do)) && !trip?.demo && accountsOn() && !account()) {
+  if ((picker || NEEDS_ACCOUNT.includes(b?.dataset.do)) && accountsOn() && !account()) {
     e.preventDefault();
     return openAccount(() => b?.isConnected ? b.click() : document.querySelector(`[data-do="${b?.dataset.do}"]`)?.click());
   }
@@ -205,17 +194,10 @@ $('today').addEventListener('click', async e => {
   if (act === 'install') { const ask = installPrompt; installPrompt = null; ask.prompt(); await ask.userChoice; render(); }
   if (act === 'move-backup') $('backup').click();
   if (act === 'hide-tip') { data.state.tipHidden = true; await save(); render(); }
-  if (act === 'demo') { await beginDemo('ES'); render(); }
   if (act === 'camera') openCamera();
   if (act === 'trip-recap') openTripRecap(b.dataset.trip);
   if (act === 'landing') openLanding(trip);
   if (act === 'regions') openStamp(trip.code);
-  if (act === 'skip') {
-    const mine = data.photos.filter(p => p.tripId === trip.id);
-    skipAhead(trip, mine, 8);
-    await save(store => mine.forEach(p => store.put(p))); render();
-  }
-  if (act === 'end') { await removeDemo(); render(); }
   if (act === 'passing') { data.state.trips = data.state.trips.filter(t => t !== trip); await save(); render(); }
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('label[role=button]')) { e.preventDefault(); e.target.click(); } });
@@ -229,7 +211,7 @@ $('today').addEventListener('change', async e => {
 $('where-save').onclick = async () => {
   const s = data.state, code = $('where-country').value;
   // Lets you start a trip here again after removing it with Just passing through.
-  if (code === s.current && !s.trips.some(t => t.code === code && !t.endedAt && !t.demo)) s.current = null;
+  if (code === s.current && !s.trips.some(t => t.code === code && !t.endedAt)) s.current = null;
   arrive(s, code, Date.now(), newId());
   data.state.ready = true; where = '';
   await save(); $('where').close(); render(); scrollTo(0, 0);
@@ -244,7 +226,7 @@ const isApple = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && na
 const isInstalled = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const insideApp = /Instagram|FBAN|FBAV|FB_IAB|Snapchat|musical_ly|TikTok|BytedanceWebview|LinkedInApp/i.test(agent);
 
-const hasRealData = () => data.state.visited.length > 0 || data.state.trips.some(t => !t.demo);
+const hasRealData = () => data.state.visited.length > 0 || data.state.trips.length > 0;
 
 /** Shown on the old address only. Photos belong to the address they were taken on, so they have to be carried over. */
 function movedTip() {
@@ -262,7 +244,7 @@ function installTip() {
   if (isInstalled() || window.top !== window || !(isApple || /Android/.test(agent))) return '';
   if (insideApp) return `<div class="card"><h2>Open this in ${isApple ? 'Safari' : 'Chrome'}</h2><p>You're inside another app, where photos and location may not work. Open its menu and choose to open the page in your browser.</p></div>`;
   if (s.tipHidden) return '';
-  const used = s.visited.length || s.trips.some(t => !t.demo);
+  const used = s.visited.length || s.trips.length;
   return `<div class="card"><h2>${isApple ? 'First, add' : 'Add'} Arrivory to your Home Screen</h2>
     ${isApple ? `<ol class="steps"><li>Tap Share. It may be inside the ••• menu.</li><li>Choose Add to Home Screen. Leave Open as Web App on if you see it.</li><li>Open Arrivory from its new icon.</li></ol><p class="dim">Do this before you start. The Home Screen app keeps its own photos, separate from Safari, and Safari can clear them after a week without a visit.${used ? ' To move what you have here, back it up in Settings and restore it in the new app.' : ''}</p>`
       : installPrompt ? '<button class="big" data-do="install">Add to Home Screen</button>' : '<p class="dim">Open your browser menu and choose Add to Home screen, so it opens like any other app.</p>'}
@@ -293,7 +275,7 @@ let shots = null, previews = [];
 $('capture').addEventListener('close', () => { previews.forEach(URL.revokeObjectURL); previews = []; shots = null; $('shot').innerHTML = ''; });
 
 function startShots(trip, at) {
-  shots = { tripId: trip.id, code: trip.code, demo: trip.demo, at };
+  shots = { tripId: trip.id, code: trip.code, at };
   $('caption').value = '';
   $('capture-title').textContent = `${countryName(trip.code)}, day ${windowAt(trip, at).day}`;
 }
@@ -407,7 +389,7 @@ $('save').addEventListener('click', async () => {
   const button = $('save');
   if (button.disabled) return;
   button.disabled = true;
-  const photo = { id: newId(), tripId: shots.tripId, code: shots.code, at: shots.at, caption: $('caption').value.trim(), photo: shots.photo, selfie: shots.selfie || null, sample: shots.demo };
+  const photo = { id: newId(), tripId: shots.tripId, code: shots.code, at: shots.at, caption: $('caption').value.trim(), photo: shots.photo, selfie: shots.selfie || null };
   try {
     await write(store => store.put(photo));
     data.photos.push(photo);
@@ -424,15 +406,13 @@ const tile = (p, extra = '', on = false) => `<button class="tile${on ? ' on' : '
 
 function renderDiary() {
   const years = yearsOf(data.photos, data.state.covers);
-  $('diary').innerHTML = `<div class="top"><h1>Diary</h1></div>${years.length ? '' : `<div class="card"><h2>No photos yet</h2><p class="dim">Each day's photo lands here, grouped by country.</p><button class="big soft" data-samples>Add a sample year</button></div>`}
+  $('diary').innerHTML = `<div class="top"><h1>Diary</h1></div>${years.length ? '' : `<div class="card"><h2>No photos yet</h2><p class="dim">Each day's photo lands here, grouped by country.</p></div>`}
     ${years.map(y => `<h2>${y.year}</h2>${[...y.countries].reverse().map(c => `<div class="head"><h3>${flag(c.code)} ${esc(countryName(c.code))}</h3><span class="dim">${plural(c.photos.length, 'photo')}</span></div>
-      <div class="grid">${c.photos.map(p => tile(p, `<span>${shortDate(p.at)}</span>`)).join('')}</div>`).join('')}`).join('')}
-    ${data.photos.some(p => p.sample) ? '<p class="note">Includes practice photos. Remove them in Settings on the Today tab.</p>' : ''}`;
+      <div class="grid">${c.photos.map(p => tile(p, `<span>${shortDate(p.at)}</span>`)).join('')}</div>`).join('')}`).join('')}`;
 }
 $('diary').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (b?.dataset.open) openDetail(data.photos.find(p => p.id === b.dataset.open));
-  if (b && 'samples' in b.dataset) addSamples();
 });
 
 function openDetail(p) {
@@ -485,7 +465,7 @@ function renderRecap() {
     <div class="switch" role="group" aria-label="Recap of"><button data-recap="years" aria-pressed="${!isTrip}">Year</button><button data-recap="trips" aria-pressed="${isTrip}">Trips</button></div>`;
   if (!y) {
     making++; showing = null;
-    $('recap').innerHTML = `${top}<div class="card"><h2>${isTrip ? 'Your trips go here' : 'Your year goes here'}</h2><p class="dim">${isTrip ? `Take a photo on a trip and you can turn it into its own post, such as Spain ${new Date().getFullYear()}.` : 'On 31 December, pick a format and share your countries to Instagram.'}</p><button class="big soft" data-samples>Add a sample year</button></div>`;
+    $('recap').innerHTML = `${top}<div class="card"><h2>${isTrip ? 'Your trips go here' : 'Your year goes here'}</h2><p class="dim">${isTrip ? `Take a photo on a trip and you can turn it into its own post, such as Spain ${new Date().getFullYear()}.` : 'On 31 December, pick a format and share your countries to Instagram.'}</p></div>`;
     return;
   }
   recapYear = y.year; recapTrip = t?.trip.id ?? null;
@@ -556,7 +536,6 @@ $('recap').addEventListener('change', e => {
 $('recap').addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
-  if ('samples' in b.dataset) addSamples();
   if (b.dataset.recap) { recapView = b.dataset.recap; format = null; renderRecap(); document.querySelector(`[data-recap="${recapView}"]`).focus(); }
   if ('play' in b.dataset) play(showing);
   if (b.id === 'share') navigator.share({ files: made.files }).catch(() => {});
@@ -657,7 +636,7 @@ function renderWorld() {
       return `<li><button class="row" data-stamp="${code}"><span>${flag(code)} ${esc(countryName(code))}<small>${code === data.state.home ? 'Home' : first[code] ? show(first[code], { month: 'short', year: 'numeric' }) : 'Added'}${p.total ? `, ${p.have} of ${plural(p.total, 'region')}` : ''}${data.state.split?.[code] ? `<b class="tint"> ${data.state.split[code].length} to update</b>` : ''}</small></span><span class="end chev">${p.total ? `${p.percent}%` : ''}</span></button></li>`;
     }).join('')}</ul>
     <p class="note">Tap a country to tick off its regions. They don't change your world score.</p>
-    <p class="note">The 195 are the members of the United Nations, plus Vatican City and Palestine.${c.territories.length ? ` ${c.territories.map(countryName).map(esc).join(', ')} ${c.territories.length === 1 ? "isn't" : "aren't"} on that list, so ${c.territories.length === 1 ? "it's" : "they're"} shown but not counted.` : ''}${data.state.trips.some(t => t.demo) ? ' Practice trips are included until you remove them.' : ''}</p>`;
+    <p class="note">The 195 are the members of the United Nations, plus Vatican City and Palestine.${c.territories.length ? ` ${c.territories.map(countryName).map(esc).join(', ')} ${c.territories.length === 1 ? "isn't" : "aren't"} on that list, so ${c.territories.length === 1 ? "it's" : "they're"} shown but not counted.` : ''}</p>`;
   paintMap();
 }
 const stampNote = (code, first) => code === data.state.home ? 'HOME' : first[code] ? show(first[code], { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase() : 'VISITED';
@@ -778,7 +757,6 @@ function openStamp(code) {
     ${regionCard(code)}
     <ul class="list"><li><div class="row"><span>${code === data.state.home ? 'Home country' : first[code] ? 'First landed' : 'Added by you'}</span><span class="end">${first[code] ? longDate(first[code]) : ''}</span></div></li>
       ${trips.length ? `<li><div class="row"><span>Trips</span><span class="end">${trips.length}</span></div></li>` : ''}</ul>
-    ${trips.length && trips.every(t => t.demo) ? '<p class="note">From a practice trip, so it goes when you remove that.</p>' : ''}
     ${mine.length ? `<div class="grid">${mine.map(p => `<div class="tile"><img src="${photoUrl(p)}" alt="${esc(p.caption || longDate(p.at))}"><span>${shortDate(p.at)}</span></div>`).join('')}</div>` : ''}`;
   $('stamp').showModal();
   $('stamp').scrollTop = 0;
@@ -811,13 +789,12 @@ const countryOptions = home => CODES.map(c => `<option value="${c}" ${c === home
 // The countries UK travellers visit most often come first, so most people can finish in a few taps.
 const POPULAR = 'ES FR IT PT GR TR IE NL DE BE CH AT PL CZ HR CY MT DK SE NO IS US CA MX AE EG MA TH IN AU'.split(' ');
 
-/** Your real countries only. Demo trips never count towards a score you share. */
-const myScore = () => completion({ ...data.state, trips: data.state.trips.filter(t => !t.demo) });
+const myScore = () => completion(data.state);
 const percentText = c => `${c.percent.toFixed(c.percent > 0 && c.percent < 10 ? 1 : 0)}%`;
 
 function renderPlaces() {
   const q = $('places-search').value.trim().toLowerCase(), c = myScore();
-  const fixed = new Set([data.state.home, ...data.state.trips.filter(t => !t.demo).map(t => t.code)]);
+  const fixed = new Set([data.state.home, ...data.state.trips.map(t => t.code)]);
   const chip = x => `<button class="chip" data-code="${x}" aria-pressed="${c.visited.has(x)}" ${fixed.has(x) ? 'disabled' : ''}>${flag(x)} ${esc(countryName(x))}</button>`;
   const group = (name, codes) => codes.length ? `<h3>${name}</h3><div class="chips">${codes.map(chip).join('')}</div>` : '';
   const byName = codes => [...codes].sort((a, b) => countryName(a).localeCompare(countryName(b), 'en-GB')), rest = codes => byName(codes.filter(x => !POPULAR.includes(x)));
@@ -912,33 +889,6 @@ $('score').addEventListener('click', async e => {
     if (navigator.share) navigator.share({ text, url }).catch(() => {});
   }
 });
-
-// Demo and settings
-
-async function addSamples() {
-  const year = new Date().getFullYear(), s = data.state;
-  const trips = [['ES', 1, 14, [['beach', 'Off the plane, straight to the beach'], ['beach', 'Same spot, better light']]], ['IT', 3, 9, [['hills', 'Hills for days'], ['hills', 'Took the long way back']]],
-    ['NO', 5, 21, [['fjord', 'Still light at midnight']]], ['GR', 7, 3, [['island', 'First swim of the trip'], ['island', 'Last one before the ferry']]], ['CH', 9, 18, [['peaks', 'Worth the early train']]]];
-  const madeTrips = [], madePhotos = [];
-  try {
-    for (const [code, month, day, shotsOf] of trips) {
-      const landedAt = new Date(year, month, day, 11, 40).getTime();
-      const trip = { id: 'sample-' + newId(), code, landedAt, endedAt: new Date(year, month, day + 3, 9).getTime(), demo: true };
-      madeTrips.push(trip);
-      for (const [i, [scene, caption]] of shotsOf.entries()) {
-        madePhotos.push({ id: newId(), tripId: trip.id, code, at: new Date(year, month, day + i, 15 + i * 3, 20).getTime(), caption, photo: await toJpeg(drawScene(scene, i > 0)), selfie: null, sample: true });
-      }
-    }
-    const old = data.photos.filter(p => p.tripId.startsWith('sample-')), oldTrips = s.trips;
-    s.trips = [...madeTrips, ...s.trips.filter(t => !t.id.startsWith('sample-'))];
-    try { await write(store => { old.forEach(p => store.delete(p.id)); madePhotos.forEach(p => store.put(p)); }); } catch (e) { s.trips = oldTrips; throw e; }
-    old.forEach(forgetUrls);
-    data.photos = [...data.photos.filter(p => !old.includes(p)), ...madePhotos];
-    problem = '';
-  } catch { problem = "The sample year couldn't be added."; }
-  $('settings').close();
-  render();
-}
 
 // Travel books
 
@@ -1175,22 +1125,19 @@ $('send-feedback').onclick = async () => {
   } catch (e) { if (e.name !== 'AbortError') status.textContent = "That couldn't be shared. Copy your words and send them in a message instead."; }
 };
 
-$('samples').onclick = async () => { await addSamples(); go('recap'); };
-$('clear-demo').onclick = async () => { await removeDemo(true); $('settings').close(); render(); };
-$('land').onclick = async () => { await beginDemo($('destination').value); $('settings').close(); go('today'); scrollTo(0, 0); };
+// Settings
+
 $('home-country').onchange = async e => { data.state.home = e.target.value; await save(); render(); };
 
 // Start
 
-$('version').textContent = `Arrivory test version ${VERSION}`;
-$('destination').innerHTML = $('where-country').innerHTML = $('places-home').innerHTML = $('home-country').innerHTML = countryOptions();
+$('version').textContent = `Arrivory version ${VERSION}`;
+$('where-country').innerHTML = $('places-home').innerHTML = $('home-country').innerHTML = countryOptions();
 try { await openStore(); } catch { problem = "This browser isn't letting Arrivory save, so anything you add will go when you close the page."; }
+await clearPractice();
 // Someone new on the old address goes straight to the new one, along with any challenge link they followed.
 if (isOld && !hasRealData() && !isInstalled() && !problem) location.replace(LIVE + location.hash);
-// Clears photos left behind by demos that have already ended.
-if (data.state.trips.some(t => t.demo && t.endedAt && !t.id.startsWith('sample-'))) await removeDemo(false, activeTrip(data.state));
 $('home-country').value = data.state.home;
-$('destination').value = 'JP';
 if (data.state.cities) {
   // Ticks from the version that had cities. If the file doesn't load, they wait for next time.
   try { citiesToRegions(data.state, await getJson('city-regions.json')); await save(); } catch { /* still in data.state.cities */ }

@@ -9,38 +9,23 @@ export function newState(home = 'GB') {
 
 // Trips and daily photo windows
 
-/** The trip shown on Today. A demo trip goes in front of a real one. */
+/** The trip shown on Today. */
 export function activeTrip(state) {
-  const open = state.trips.filter(t => !t.endedAt);
-  return open.findLast(t => t.demo) || open.at(-1) || null;
+  return state.trips.findLast(t => !t.endedAt) || null;
 }
 
 /** Records the country you're in. Starts a trip abroad, ends one when you leave. Returns the trip or null. */
 export function arrive(state, code, now, id) {
   if (code === state.current) return null;
   state.current = code;
-  for (const t of state.trips) if (!t.endedAt && !t.demo) t.endedAt = now;
+  for (const t of state.trips) if (!t.endedAt) t.endedAt = now;
   if (code === state.home) return null;
   // Popping over a border and back within a day carries on the same trip and the same landing time.
-  const recent = state.trips.findLast(t => t.code === code && !t.demo);
+  const recent = state.trips.findLast(t => t.code === code);
   if (recent && now - recent.endedAt < DAY) { recent.endedAt = null; return recent; }
-  const trip = { id, code, landedAt: now, endedAt: null, demo: false };
+  const trip = { id, code, landedAt: now, endedAt: null };
   state.trips.push(trip);
   return trip;
-}
-
-/** Starts a pretend trip. Leaves real trips and the real detected country alone. */
-export function startDemo(state, code, now, id) {
-  for (const t of state.trips) if (t.demo && !t.endedAt) t.endedAt = now;
-  const trip = { id, code, landedAt: now, endedAt: null, demo: true };
-  state.trips.push(trip);
-  return trip;
-}
-
-/** Demo only: moves a trip and its photos back in time, as if the hours had passed. */
-export function skipAhead(trip, photos, hours) {
-  trip.landedAt -= hours * HOUR;
-  for (const p of photos) if (p.tripId === trip.id) p.at -= hours * HOUR;
 }
 
 /** Same clock time as the landing, `days` days later. Clock changes don't move it. */
