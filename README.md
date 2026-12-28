@@ -1,6 +1,6 @@
 # Arrivory
 
-A travel photo diary web app. Landing in a new country starts a 16-hour window to take a photo, and the window opens again at the same time each day of the trip. At the end of the year you pick a photo for each country, choose a format and share it to Instagram. The World tab shows how much of the world you've visited, on a map and as a library of stamps. "Beat my score" makes a Story card from your country count, and links ending `#score` or `#beat-14` open the country picker for friends. Every country has a stamp with its own outline, every region you tick adds another, and finishing a country turns its stamp gold. Each country also has its own completion and map, based on the regions you've explored there.
+A travel photo diary web app. Landing in a new country starts a 16-hour window to take a photo, and the window opens again at the same time each day of the trip. One tap takes the back photo and then a selfie. Each trip gets its own recap to share, such as Spain 2027, and at the end of the year you pick a photo for each country, choose a format and share it to Instagram. The World tab shows how much of the world you've visited, on a map and as a library of stamps. "Beat my score" makes a Story card from your country count, and links ending `#score` or `#beat-14` open the country picker for friends. Every country has a stamp with its own outline, every region you tick adds another, and finishing a country turns its stamp gold. Each country also has its own completion and map, based on the regions you've explored there.
 
 ## See it live
 
@@ -26,6 +26,7 @@ Your location is checked on your device and never sent anywhere. Photos are save
 ## Known limits
 
 - A web app can only check your country while it is open. It can't send a prompt when you land, so it counts landing from when you first open it there. You can correct the time.
+- iPhone browsers only run one camera at a time, so the selfie is taken about two seconds after the back photo.
 - A web app can't post to Instagram by itself. It opens the phone's share menu with the pictures ready.
 - There is no sign-in yet. Trips and photos stay on one device. Settings can make a backup file and restore it on another.
 - Clearing browser data deletes the photos. Safari can also clear them after a week without a visit, unless the app is on the Home Screen.

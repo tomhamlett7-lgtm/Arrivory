@@ -227,3 +227,14 @@ test('damaged or made-up backup files are refused', async () => {
     await assert.rejects(B.readBackup(packed(f)), /damaged/);
   }
 });
+
+test('each trip with photos gets its own recap, newest first', () => {
+  const day = (m, d, y = 2027) => new Date(y, m - 1, d, 12).getTime();
+  const trips = [['a', 'ES', day(3, 1)], ['b', 'FR', day(5, 1)], ['c', 'ES', day(8, 1)], ['d', 'ES', day(12, 30, 2028)], ['e', 'IT', day(9, 1)]].map(([id, code, landedAt]) => ({ id, code, landedAt }));
+  const photos = [['2', 'a', day(3, 2)], ['1', 'a', day(3, 1)], ['3', 'b', day(5, 1)], ['4', 'c', day(8, 1)], ['5', 'd', day(1, 2, 2029)]].map(([id, tripId, at]) => ({ id, tripId, at }));
+  const list = L.tripsOf(trips, photos);
+  assert.deepEqual(list.map(t => t.trip.id), ['d', 'c', 'b', 'a']);
+  assert.deepEqual(list.at(-1).photos.map(p => p.id), ['1', '2']);
+  assert.deepEqual(list.map(t => t.again), [false, true, false, true]);
+  assert.equal(list[0].year, 2028);
+});

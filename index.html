@@ -50,9 +50,16 @@
   <div id="shot" class="photo"></div>
   <p id="capture-problem" class="problem" role="alert"></p>
   <ul class="list"><li><input id="caption" maxlength="120" autocomplete="off" placeholder="Add a caption" aria-label="Caption"></li></ul>
-  <ul class="list"><li><label for="file-selfie" class="row tint" id="selfie-label">Add a selfie</label></li><li><label for="file-main" class="row tint">Retake photo</label></li></ul>
+  <ul class="list"><li><label for="file-selfie" class="row tint" id="selfie-label">Add a selfie</label></li><li><button class="row tint" id="retake">Take both again</button></li></ul>
 </dialog>
 
+<dialog id="camera" aria-label="Camera">
+  <header><button data-close>Cancel</button></header>
+  <div class="finder"><video id="viewfinder" playsinline muted autoplay></video><div id="first-shot"></div></div>
+  <p id="camera-text" role="status"></p>
+  <button id="shutter" aria-label="Take both photos"></button>
+  <div id="camera-other" hidden><label for="file-main" class="big" tabindex="0" role="button">Use my phone's camera</label></div>
+</dialog>
 <dialog id="detail" aria-label="Photo"></dialog>
 <dialog id="landing" aria-labelledby="landing-title">
   <header><button data-close>Cancel</button><h2 id="landing-title">Landing time</h2><button id="landing-save" class="strong">Done</button></header>

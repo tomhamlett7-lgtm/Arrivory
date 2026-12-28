@@ -87,6 +87,14 @@ export function yearsOf(photos, covers = {}) {
   });
 }
 
+/** Trips that have photos, newest first. `again` marks one of several trips to the same country in the same year. */
+export function tripsOf(trips, photos) {
+  const list = trips.map(trip => ({ trip, code: trip.code, year: new Date(trip.landedAt).getFullYear(), photos: photos.filter(p => p.tripId === trip.id).sort((a, b) => a.at - b.at) }))
+    .filter(t => t.photos.length).sort((a, b) => b.trip.landedAt - a.trip.landedAt);
+  for (const t of list) t.again = list.some(o => o !== t && o.code === t.code && o.year === t.year);
+  return list;
+}
+
 /** Days until 31 December of that year. Zero means the recap is open. */
 export function daysUntilOpen(year, now) {
   const d = new Date(now);
