@@ -228,16 +228,25 @@ test('each trip with photos gets its own recap, newest first', () => {
   assert.equal(list[0].year, 2028);
 });
 
-test('books have an even number of inside pages, 20 or more, with pairs facing each other', () => {
-  const photo = {};
+test('books have an even number of inside pages, 20 or more, and each day opens once', () => {
   for (const isTrip of [true, false]) for (const sizes of [[1], [5], [12], [1, 2, 3], [40, 1]]) {
-    const pages = pagesOf({ isTrip, places: sizes.map(n => ({ photos: Array(n).fill(photo) })) }), inside = pages.length - 2;
+    const days = sizes.map((n, d) => ({ date: `d${d}`, photos: Array.from({ length: n }, (_, i) => ({ caption: `${d}.${i}`, selfie: i === 1 ? 's' : null })) }));
+    const pages = pagesOf({ isTrip, places: [{ days }] }), inside = pages.length - 2, photos = pages.filter(p => p.kind === 'photo');
     assert.ok(inside >= 20 && inside % 2 === 0, `${isTrip} ${sizes}: ${inside}`);
     assert.equal(pages[0].kind, 'front'); assert.equal(pages.at(-1).kind, 'back');
-    assert.equal(pages.filter(p => p.kind === 'photo').length, sizes.reduce((a, b) => a + b));
-    // An even inside page is on the left.
-    pages.forEach((p, i) => { if (['map', 'words'].includes(p.kind)) assert.equal(i % 2, 0, p.kind); });
+    assert.deepEqual(photos.map(p => p.photo), days.flatMap(d => d.photos));
+    assert.equal(pages.filter(p => p.kind === 'day').length, isTrip ? sizes.length : 0);
+    if (!isTrip) assert.equal(photos.filter(p => p.date).length, sizes.length);
+    // Every caption and selfie is printed once.
+    if (isTrip) pages.forEach((p, i) => { if (p.kind === 'day') { const one = p.day.photos.length === 1; assert.equal(p.day.caption, one ? p.day.photos[0].caption : ''); assert.equal(!!p.day.selfie, !one); assert.equal(pages[i + 1].caption, one ? '' : p.day.photos[0].caption); } });
   }
+});
+
+test('photos are put into the days of a trip', () => {
+  const t = { id: 't', landedAt: at(2026, 7, 4, 18) }, p = (id, when, more) => ({ id, tripId: 't', at: when, extra: true, ...more });
+  const list = L.sectionsOf(t, [p('late', at(2026, 7, 9, 10), { undated: true }), p('c', at(2026, 7, 7, 9)), p('b', at(2026, 7, 5, 9)), p('timed', at(2026, 7, 5, 1), { extra: false }), p('a', at(2026, 7, 4, 20)), p('before', at(2026, 7, 4, 2))]);
+  assert.deepEqual(list.map(s => [s.day, s.photos.map(x => x.id)]), [[1, ['before', 'a', 'timed']], [2, ['b']], [4, ['c']], [null, ['late']]]);
+  assert.equal(new Date(list[2].at).getDate(), 7);
 });
 
 test('the PDF points at every object correctly', async () => {
@@ -266,6 +275,7 @@ test('finds when a photo was taken', () => {
     assert.equal(takenAt(photoFile('2027:03:02 18:30:05', '+09:00', little)), Date.UTC(2027, 2, 2, 9, 30, 5));
     assert.equal(takenAt(photoFile('2027:03:02 18:30:05', '', little)), new Date(2027, 2, 2, 18, 30, 5).getTime());
   }
+  assert.equal(takenAt(photoFile('2027:03:02 18:30:05', '+09:00', true), true), new Date(2027, 2, 2, 18, 30, 5).getTime());
   assert.equal(takenAt(photoFile('0000:00:00 00:00:00', '', true)), null);
   assert.equal(takenAt(photoFile('2027:03:02 18:30:05', '', true).slice(0, 90)), null);
   assert.equal(takenAt(new ArrayBuffer(5)), null);

@@ -1,4 +1,4 @@
-import { addPastTrip, WINDOW_HOURS, newState, activeTrip, arrive, windowAt, photoOnDay, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
+import { addPastTrip, WINDOW_HOURS, newState, activeTrip, arrive, windowAt, photoOnDay, dayOf, sectionsOf, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, loadPhoto, fullPicture, putExtra, removePhoto, toBlob, toJpeg, shrink, shrinkTo, scaled } from './store.js';
 import { FORMATS, drawScore as paintScore } from './pictures.js';
 import { drawMap, countryView, aroundView } from './map.js';
@@ -9,7 +9,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2027-01-02.5';
+const VERSION = '2027-01-02.6';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -438,7 +438,7 @@ function openDetail(p) {
   $('detail').innerHTML = `<header><span></span><h2>${esc(countryName(p.code))}</h2><button data-close class="strong">Done</button></header>
     <div class="photo${p.wide ? ' wide' : ''}"><img src="${photoUrl(p)}" alt="${esc(p.caption || countryName(p.code))}">${p.selfie ? `<img class="selfie" src="${photoUrl(p, 'selfie')}" alt="Your selfie">` : ''}</div>
     <ul class="list">${p.extra ? `<li><input id="detail-words" maxlength="120" autocomplete="off" placeholder="Add a caption" aria-label="Caption" value="${esc(p.caption)}"></li>` : p.caption ? `<li><div class="row" id="detail-caption">${esc(p.caption)}</div></li>` : ''}
-      <li><div class="row"><span>${p.undated ? 'No date' : longDate(p.at)}</span><span class="end">${p.undated ? '' : `${trip ? `Day ${windowAt(trip, p.at).day}, ` : ''}${clock(p.at)}`}</span></div></li><li><div class="row dim">${p.extra ? 'Added from your library' : 'Timed daily photo'}</div></li></ul>
+      <li><div class="row"><span>${p.undated ? 'No date' : longDate(p.at)}</span><span class="end">${p.undated ? '' : `${trip ? `Day ${dayOf(trip, p)}, ` : ''}${clock(p.at)}`}</span></div></li><li><div class="row dim">${p.extra ? 'Added from your library' : 'Timed daily photo'}</div></li></ul>
     <ul class="list"><li><button class="row red" id="delete">Delete photo</button></li></ul>`;
   if (p.extra) {
     const img = $('detail').querySelector('img');
@@ -548,15 +548,17 @@ $('file-extra').addEventListener('change', async e => {
   if (!files.length || !trip || adding) return;
   adding = true;
   navigator.storage?.persist?.().catch(() => {});
+  // A trip added by hand starts at midnight on this phone's clock, so its photos go by the time on their own clock.
+  const byHand = new Date(trip.landedAt).toTimeString().startsWith('00:00:00') && trip.landedAt % 6e4 === 0;
   let added = 0, again = 0, unread = 0, undated = 0, full = false;
   for (const [i, file] of files.entries()) {
     if (!data.state.trips.includes(trip)) break; // everything was deleted meanwhile
     albumStatus(`Adding ${i + 1} of ${files.length}…`);
     try {
-      const taken = takenAt(await file.slice(0, 524288).arrayBuffer()), source = `${file.size}-${taken ?? file.name}`;
+      const details = await file.slice(0, 524288).arrayBuffer(), taken = takenAt(details), source = `${file.size}-${taken ?? file.name}`;
       if (data.photos.some(p => p.tripId === trip.id && p.source === source)) { again++; continue; }
       const { pictures: [photo, thumb], wide } = await shrinkTo(file, [2400, THUMB]);
-      const p = { id: newId(), tripId: trip.id, code: trip.code, ...placeIn(trip, taken, file.lastModified, Date.now()), caption: '', selfie: null, extra: true, wide, source, thumb };
+      const p = { id: newId(), tripId: trip.id, code: trip.code, ...placeIn(trip, byHand ? takenAt(details, true) : taken, file.lastModified, Date.now()), caption: '', selfie: null, extra: true, wide, source, thumb };
       const before = data.state.leftOut;
       data.state.leftOut = [...(before ?? []), p.id];
       try { await putExtra(p, photo); } catch (err) { data.state.leftOut = before; throw err; }
@@ -579,7 +581,7 @@ let recapView = 'years', recapYear = null, recapTrip = null, selfies = true, for
 const allTrips = (empty = false) => tripsOf(data.state.trips, data.photos, empty);
 const tripTitle = t => t.again ? `${countryName(t.code)}, ${show(t.trip.landedAt, { month: 'short', year: 'numeric' })}` : `${countryName(t.code)} ${t.year}`;
 const dayLabel = p => p.undated ? 'Added' : `Day ${tripDay(p)}`;
-const tripDay = p => windowAt(data.state.trips.find(t => t.id === p.tripId), p.at).day;
+const tripDay = p => dayOf(data.state.trips.find(t => t.id === p.tripId), p);
 const chosen = t => { const on = t.photos.filter(p => !data.state.leftOut?.includes(p.id)); return on.length ? on : t.photos.slice(0, 1); };
 /** Years made from the best photos of each trip. */
 const bestYears = () => yearsOf(allTrips().flatMap(chosen), data.state.covers);
@@ -1058,7 +1060,9 @@ async function planBook() {
   await loadArt(codes);
   const key = isTrip ? t.trip.id : String(y.year), post = isTrip ? tripPost(t) : yearPost(y);
   const picStamp = code => stampPicture(code, countryName(code), stampNote(code, first), art[code], finished(code));
-  const page = p => ({ photo: () => loadPhoto(p), selfie: p.selfie ? photoUrl(p, 'selfie') : null, heading: p.undated ? countryName(p.code) : `Day ${tripDay(p)}`, date: p.undated ? '' : longDate(p.at), caption: p.caption });
+  const page = p => ({ photo: () => loadPhoto(p), selfie: p.selfie ? photoUrl(p, 'selfie') : null, caption: p.caption });
+  const sections = list => data.state.trips.filter(x => list.some(p => p.tripId === x.id)).flatMap(x => sectionsOf(x, list.filter(p => p.tripId === x.id)))
+    .map(s => ({ heading: s.day ? `Day ${s.day}` : `More from ${countryName(s.photos[0].code)}`, date: s.day ? longDate(s.at) : '', photos: s.photos.map(page) }));
   const shapes = isTrip ? await regionShapes(t.code).catch(() => null) : await borders().catch(() => null);
   const mine = isTrip ? new Set(explored(t.code)) : new Set(codes), colours = { land: '#d9dce3', tint: '#1f4fbf', card: '#fff' };
   const days = isTrip ? Math.max(1, ...post.photos.filter(p => !p.undated).map(tripDay)) : post.photos.length;
@@ -1073,7 +1077,7 @@ async function planBook() {
     },
     facts: isTrip ? [[days, days === 1 ? 'day' : 'days'], [post.photos.length, post.photos.length === 1 ? 'photo' : 'photos'], ...(mine.size ? [[mine.size, mine.size === 1 ? 'region explored' : 'regions explored']] : [])]
       : [[codes.length, codes.length === 1 ? 'country' : 'countries'], [post.photos.length, post.photos.length === 1 ? 'photo' : 'photos'], [percentText(completion(data.state)), 'of the world so far']],
-    places: isTrip ? [{ photos: post.photos.map(page) }] : y.countries.map(c => ({ name: countryName(c.code), note: plural(c.photos.length, 'photo'), stamp: picStamp(c.code), photos: c.photos.map(page) })) };
+    places: isTrip ? [{ days: sections(post.photos) }] : y.countries.map(c => ({ name: countryName(c.code), note: plural(c.photos.length, 'photo'), stamp: picStamp(c.code), days: sections(c.photos) })) };
 }
 
 async function paintCover() {
@@ -1096,7 +1100,7 @@ async function openBook() {
   if (turn !== bookTurn) return;
   $('book-message').value = book.message;
   const pages = pagesOf(book), notes = pages.filter(p => p.kind === 'notes').length, photos = pages.filter(p => p.kind === 'photo').length;
-  $('book-about').textContent = `A5 softcover, ${pages.length - 2} pages inside.${photos < 8 ? ` Books look best with 8 or more photos. This has ${photos}, so ${notes} pages are left for notes.` : pages.length > 302 ? ' Most printers stop at 300, so leave some photos out.' : ''}`;
+  $('book-about').textContent = `A5 softcover, ${pages.length - 2} pages inside.${notes > 1 ? ` That's the smallest size, and ${plural(photos, 'photo')} won't fill it, so ${notes} pages are left for notes. Pick more to use them.` : pages.length > 302 ? ' Most printers stop at 300, so leave some photos out.' : ''}`;
   bookWatch?.disconnect();
   // Pages are drawn as they come into view, so a long book opens as fast as a short one.
   bookWatch = new IntersectionObserver(list => list.forEach(async i => {
@@ -1132,7 +1136,7 @@ $('book-make').onclick = async () => {
   try {
     for (const p of pages) {
       $('book-status').textContent = `Making page ${done.length + 1} of ${pages.length}…`;
-      const canvas = await drawPage(b, p, p.kind === 'photo' || p.kind === 'words' ? openPicture : load);
+      const canvas = await drawPage(b, p, p.kind === 'photo' || p.kind === 'day' ? openPicture : load);
       done.push({ jpeg: await toJpeg(canvas), w: canvas.width, h: canvas.height });
       canvas.width = canvas.height = 0; // hands the memory back before the next page
       if (turn !== bookTurn) return;

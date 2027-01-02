@@ -78,10 +78,11 @@ const PAGES = {
       text(x, words, SAFE + 8, y + 95, 68, 500, DIM);
     });
   },
-  async words(x, b, load, { photo: p }) {
+  /** Opens a day. */
+  async day(x, b, load, { day: p }) {
     paper(x);
     text(x, p.heading, SAFE, 380, 170, 800, INK);
-    text(x, p.date, SAFE + 6, 490, 64, 500, DIM);
+    text(x, [p.date, p.photos.length > 1 && `${p.photos.length} photos`].filter(Boolean).join(', '), SAFE + 6, 490, 64, 500, DIM);
     let y = 700;
     if (p.caption) y = wrap(x, p.caption, SAFE, y, 92, 600, INK) + 60;
     if (p.selfie) { const w = Math.min(1000, (H - SAFE - y) * .75); cover(x, await load(p.selfie), SAFE, H - SAFE - w / .75, w, w / .75, 40); }
@@ -89,15 +90,15 @@ const PAGES = {
       x.save(); x.translate(W / 2, 1700); x.scale(14, 14); x.fillStyle = '#efe4cb'; x.fill(new Path2D(b.outline), 'evenodd'); x.restore();
     }
   },
-  async photo(x, b, load, { photo: p, words }) {
+  async photo(x, b, load, { photo: p, caption, date }) {
     const img = await load(p.photo), high = W * img.naturalHeight / img.naturalWidth, wide = img.naturalWidth > img.naturalHeight * 1.05;
     // A wide photo is shown whole, across the page, instead of losing its sides.
     if (wide) { paper(x); x.drawImage(img, 0, (H - high) / 2, W, high); } else cover(x, img, 0, 0, W, H);
-    if (!words) return;
+    if (!caption && !date) return;
     if (!wide) shade(x, 1650);
-    const y = wide ? (H + high) / 2 + 130 : H - SAFE - 30 - (p.caption ? linesOf(x, p.caption, 66, 500).length * 86 : 0);
-    text(x, p.date, SAFE, y, 58, 600, wide ? DIM : '#fff');
-    if (p.caption) wrap(x, p.caption, SAFE, y + 90, 66, 500, wide ? INK : '#fff');
+    const y = wide ? (H + high) / 2 + (date ? 130 : 40) : H - SAFE - 30 - (caption ? linesOf(x, caption, 66, 500).length * 86 : 0);
+    if (date) text(x, date, SAFE, y, 58, 600, wide ? DIM : '#fff');
+    if (caption) wrap(x, caption, SAFE, y + 90, 66, 500, wide ? INK : '#fff');
   },
   async place(x, b, load, { place: s }) {
     paper(x, PAPER);
@@ -120,14 +121,19 @@ const PAGES = {
 };
 
 /**
- * The pages of a book, cover to cover. A trip gets words facing each photo. A year gets a page for each country, then its photos.
- * Inside page 1 is on the right, so a trip's pairs start on an even page.
+ * The pages of a book, cover to cover. Each day is one section. In a trip it opens with its own page, then all its photos follow.
+ * A year gets a page for each country instead, and the first photo of each day carries the date.
  */
 export function pagesOf(b) {
   const inside = [{ kind: 'title' }, { kind: 'map' }, { kind: 'facts' }];
   for (const s of b.places) {
-    if (b.isTrip) for (const photo of s.photos) inside.push({ kind: 'words', photo }, { kind: 'photo', photo });
-    else inside.push({ kind: 'place', place: s }, ...s.photos.map(photo => ({ kind: 'photo', photo, words: true })));
+    if (!b.isTrip) inside.push({ kind: 'place', place: s });
+    for (const day of s.days) {
+      // A day with one photo has its caption on the opening page, where there's room.
+      const alone = b.isTrip && day.photos.length === 1;
+      if (b.isTrip) inside.push({ kind: 'day', day: { ...day, caption: alone ? day.photos[0].caption : '', selfie: day.photos.find(p => p.selfie)?.selfie } });
+      day.photos.forEach((photo, i) => inside.push({ kind: 'photo', photo, caption: alone ? '' : photo.caption, date: b.isTrip || i ? '' : day.date }));
+    }
   }
   while (inside.length < FEWEST || inside.length % 2) inside.push({ kind: 'notes' });
   return [{ kind: 'front' }, ...inside, { kind: 'back' }];

@@ -58,6 +58,24 @@ export function windowAt(trip, now) {
   return { day: n + 1, opens, closes, open: now >= opens && now < closes, next: sameTime(trip.landedAt, n + 1) };
 }
 
+/** Which day of a trip a photo belongs to. Timed photos go by their window, which can run past midnight. Added ones go by the calendar. */
+export function dayOf(trip, p) {
+  if (!p.extra) return windowAt(trip, p.at).day;
+  const a = new Date(trip.landedAt), b = new Date(p.at);
+  return Math.max(1, Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / DAY) + 1);
+}
+
+/** A trip's photos in sections, one for each day that has any, in order. Photos with no date are a last section, where day is null. */
+export function sectionsOf(trip, photos) {
+  const days = new Map();
+  for (const p of [...photos].sort((a, b) => a.at - b.at)) {
+    const day = p.undated ? null : dayOf(trip, p);
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(p);
+  }
+  return [...days].sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity)).map(([day, list]) => ({ day, at: day && sameTime(trip.landedAt, day - 1), photos: list }));
+}
+
 /** The timed photo for a day. Extra ones added from the library never count. */
 export function photoOnDay(trip, photos, day) {
   return photos.find(p => p.tripId === trip.id && !p.extra && windowAt(trip, p.at).day === day) || null;

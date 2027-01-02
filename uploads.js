@@ -1,7 +1,8 @@
 // Extra photos from your own library. They sit beside the timed daily photos and never count as one.
 
-/** When a photo was taken, from the details the camera hides in the file. Null if they aren't there. Takes the start of the file. */
-export function takenAt(buffer) {
+/** When a photo was taken, from the details the camera hides in the file. Null if they aren't there. Takes the start of the file.
+ * With `asShown`, the time zone is left out, so 8am in Tokyo stays 8am on that day wherever this phone is now. */
+export function takenAt(buffer, asShown = false) {
   const bytes = new Uint8Array(buffer), view = new DataView(buffer);
   for (let i = 0; i + 14 < bytes.length; i++) {
     // "Exif", two zeros, then II or MM for which way round the numbers are.
@@ -20,7 +21,7 @@ export function takenAt(buffer) {
       const list = entries(view.getUint32(details + 8, little)), date = find(list, 0x9003), zone = find(list, 0x9011);
       const d = date && words(date).match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$/);
       if (!d) return null;
-      const offset = zone ? words(zone) : '';
+      const offset = zone && !asShown ? words(zone) : '';
       return new Date(`${d[1]}-${d[2]}-${d[3]}T${d[4]}:${d[5]}:${d[6]}${/^[+-]\d\d:\d\d$/.test(offset) ? offset : ''}`).getTime() || null;
     } catch { return null; }
   }
