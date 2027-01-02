@@ -9,7 +9,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2027-01-02.2';
+const VERSION = '2027-01-02.3';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -147,7 +147,7 @@ function renderToday() {
       ${setUp ? '' : `<h3>Set up</h3><ul class="list"><li><label class="row" for="setup-home">Home country<select id="setup-home">${countryOptions(s.home)}</select></label></li></ul>`}
       ${place.replace('</ul>', manual)}
       <h3>Not going anywhere yet?</h3>
-      <ul class="list"><li><button class="row" data-do="past"><span>Add a past trip<small>Upload photos from somewhere you've been</small></span><span class="chev"></span></button></li>
+      <ul class="list"><li><button class="row" data-do="past"><span>Been on a trip? Add your photos<small>From this year, last year or any other</small></span><span class="chev"></span></button></li>
       <li><button class="row" data-do="score"><span>What's your world score?<small>Tick your countries, then challenge a friend</small></span><span class="chev"></span></button></li></ul>`;
     return;
   }
@@ -415,8 +415,8 @@ const tile = (p, extra = '', on = false) => `<button class="tile${on ? ' on' : '
 
 function renderDiary() {
   const years = yearsOf(data.photos, data.state.covers);
-  $('diary').innerHTML = `<div class="top"><h1>Diary</h1></div>${years.length ? '' : `<div class="card"><h2>No photos yet</h2><p class="dim">Each day's photo lands here, grouped by country. Been somewhere already? Add photos from a past trip.</p></div>`}
-    <button class="big${years.length ? ' soft' : ''}" data-album>Add trip photos</button>
+  $('diary').innerHTML = `<div class="top"><h1>Diary</h1></div>${years.length ? '' : `<div class="card"><h2>Been on a trip?</h2><p class="dim">Add your photos from this year, last year or any other. New trips land here too, one photo a day.</p><button class="big" data-album>Add your photos</button></div>`}
+    ${years.length ? '<button class="big soft" data-album>Add trip photos</button>' : ''}
     ${years.map(y => `<h2>${y.year}</h2>${[...y.countries].reverse().map(c => `<div class="head"><h3>${flag(c.code)} ${esc(countryName(c.code))}</h3><span class="dim">${plural(c.photos.length, 'photo')}</span></div>
       <div class="grid">${c.photos.map(p => tile(p, `<span>${dateOf(p, shortDate)}</span>`)).join('')}</div>`).join('')}`).join('')}
     ${data.photos.some(p => p.extra) ? '<p class="note">The clock marks your timed daily photos.</p>' : ''}`;
