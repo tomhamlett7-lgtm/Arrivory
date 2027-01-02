@@ -167,7 +167,7 @@ export function completionIn(state, year, now) {
 }
 
 /** World completion for all time, or for the countries in `codes`. */
-export function completion(state, codes = [state.home, ...state.visited, ...state.trips.map(t => t.code)]) {
+export function completion(state, codes = [state.home, ...state.visited, ...state.trips.map(t => t.code), ...Object.keys(state.years ?? {}).filter(c => state.years[c].length)]) {
   const visited = new Set(codes);
   const continents = Object.entries(CONTINENTS).map(([name, codes]) =>
     ({ name, total: codes.length, have: codes.filter(c => visited.has(c)).length }));

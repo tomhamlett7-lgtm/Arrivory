@@ -10,7 +10,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2027-01-02.9';
+const VERSION = '2027-01-02.10';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -119,14 +119,103 @@ document.addEventListener('pointerdown', () => document.documentElement.classLis
 const TABS = ['today', 'diary', 'recap', 'world'];
 const tab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'today';
 
+const draw = t => ({ today: renderToday, diary: renderDiary, recap: renderRecap, world: renderWorld })[t]();
+function markTab() {
+  for (const a of document.querySelectorAll('nav a')) a.hash === '#' + tab() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+}
 function render() {
   const now = tab();
+  endSwipe();
   for (const t of TABS) $(t).hidden = t !== now;
-  for (const a of document.querySelectorAll('nav a')) a.hash === '#' + now ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
-  ({ today: renderToday, diary: renderDiary, recap: renderRecap, world: renderWorld })[now]();
+  markTab();
+  draw(now);
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); readChallenge(); });
 const go = t => { if (tab() === t) render(); else location.hash = t; };
+
+document.addEventListener('visibilitychange', () => endSwipe());
+// Swiping between tabs. The next tab sits beside this one and follows your finger.
+
+let swipe = null;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/** Photo rows and sliders keep their own sideways drag. */
+function dragsSideways(el) {
+  for (; el && el !== document.body; el = el.parentElement) {
+    if (el.matches('input, textarea')) return true;
+    if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+  }
+  return false;
+}
+/** Tidies up after a swipe, straight away if it's still sliding. */
+function endSwipe() {
+  const s = swipe;
+  swipe = null;
+  if (!s?.on) return;
+  clearTimeout(s.timer);
+  document.documentElement.classList.remove('swiping');
+  for (const t of TABS) { $(t).removeAttribute('style'); $(t).hidden = t !== tab(); }
+  if (s.moved) scrollTo(0, 0);
+}
+/** Puts the tab on the side you're swiping towards next to this one. */
+function bringIn(s, side) {
+  if (s.side === side) return;
+  if (s.next) { $(s.next).hidden = true; $(s.next).removeAttribute('style'); }
+  s.side = side;
+  s.next = TABS[TABS.indexOf(s.from) + side];
+  if (!s.next || calm.matches) return;
+  const here = $(s.from), there = $(s.next);
+  Object.assign(there.style, { position: 'absolute', top: `${here.offsetTop + scrollY}px`, left: `${here.offsetLeft}px`, width: `${here.offsetWidth}px` });
+  there.hidden = false;
+  draw(s.next);
+}
+function slideTo(s, x) {
+  $(s.from).style.transform = `translateX(${x}px)`;
+  if (s.next) $(s.next).style.transform = `translateX(${x + s.side * innerWidth}px)`;
+}
+const pages = document.querySelector('main');
+pages.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  if (swipe?.on) endSwipe();
+  // The edges of the screen belong to the phone's own back swipe.
+  swipe = e.touches.length > 1 || t.clientX < 24 || t.clientX > innerWidth - 24 || visualViewport?.scale > 1.01 || dragsSideways(e.target) ? null
+    : { from: tab(), x: t.clientX, y: t.clientY, last: [[e.timeStamp, t.clientX]] };
+}, { passive: true });
+pages.addEventListener('touchmove', e => {
+  const s = swipe, t = e.touches[0];
+  if (!s || s.done) return;
+  if (e.touches.length > 1) return endSwipe();
+  const x = t.clientX - s.x, y = t.clientY - s.y;
+  if (!s.on) {
+    if (Math.hypot(x, y) < 10) return;
+    if (Math.abs(x) < Math.abs(y) * 1.3) { swipe = null; return; } // scrolling the page
+    s.on = true;
+    s.start = x;
+    document.documentElement.classList.add('swiping');
+  }
+  if (e.cancelable) e.preventDefault();
+  s.last = [...s.last.filter(l => e.timeStamp - l[0] < 100), [e.timeStamp, t.clientX]];
+  s.by = x - s.start;
+  if (s.by) bringIn(s, s.by < 0 ? 1 : -1);
+  if (!calm.matches) slideTo(s, s.next ? s.by : s.by / 4); // it gives a little at the first and last tab
+}, { passive: false });
+function letGo(e) {
+  const s = swipe;
+  if (!s || s.done) return;
+  if (!s.on) { swipe = null; return; }
+  if (e.cancelable) e.preventDefault(); // so the swipe isn't also a tap
+  const [then, from] = s.last[0], [now, to] = s.last.at(-1), speed = e.timeStamp - now < 80 && now > then ? (to - from) / (now - then) : 0;
+  const far = Math.abs(s.by) > innerWidth * .35, flick = Math.abs(speed) > .35 && Math.abs(s.by) > 24;
+  const turn = e.type === 'touchend' && s.next && (flick ? speed * s.side < 0 : far);
+  if (calm.matches) { const to = s.next; endSwipe(); if (turn) go(to); return; }
+  s.done = true;
+  s.moved = turn;
+  if (turn) { history.pushState(null, '', '#' + s.next); markTab(); }
+  for (const t of [s.from, s.next]) if (t) $(t).style.transition = 'transform .28s cubic-bezier(.2,.8,.3,1)';
+  slideTo(s, turn ? -s.side * innerWidth : 0);
+  s.timer = setTimeout(endSwipe, 290);
+}
+pages.addEventListener('touchend', letGo);
+pages.addEventListener('touchcancel', letGo);
 
 // Today
 
@@ -1045,10 +1134,10 @@ function renderWorld() {
   const thisYear = new Date().getFullYear(), c = worldNow(), all = worldYear ? completion(data.state) : c, first = firstLandings();
   const top = `<div class="top"><h1>World completion</h1></div>
     <div class="switch" role="group" aria-label="View"><button data-library="map" aria-pressed="${library === 'map'}">Map</button><button data-library="stamps" aria-pressed="${library === 'stamps'}">Stamps</button></div>`;
-  const add = `<button class="big" id="open-score">Share my ${worldYear && library === 'map' ? 'All Time ' : ''}score</button><button class="big soft" id="add-places">Add countries you've visited</button>`;
+  const add = `<button class="big" id="open-score">Share my ${worldYear && library === 'map' ? 'All Time ' : ''}score</button><button class="big soft" id="add-places">${worldYear && library === 'map' ? `Add countries from ${worldYear}` : "Add countries you've visited"}</button>`;
   if (library === 'stamps') {
     $('world').innerHTML = top + stampLibrary(all, first) + add;
-    loadArt([...all.visited]).then(isNew => { if (isNew && tab() === 'world' && library === 'stamps') renderWorld(); });
+    loadArt([...all.visited]).then(isNew => { if (isNew && !$('world').hidden && library === 'stamps') renderWorld(); });
     return;
   }
   // In a year, countries are dated by the landing in that year.
@@ -1247,18 +1336,23 @@ const myScore = () => completion(data.state);
 const percentText = c => `${c.percent.toFixed(c.percent > 0 && c.percent < 10 ? 1 : 0)}%`;
 
 function renderPlaces() {
-  const q = $('places-search').value.trim().toLowerCase(), c = myScore();
-  const fixed = new Set([data.state.home, ...data.state.trips.map(t => t.code)]);
+  const q = $('places-search').value.trim().toLowerCase(), c = placesYear ? completionIn(data.state, placesYear, Date.now()) : myScore();
+  const fixed = new Set([data.state.home, ...data.state.trips.map(t => t.code).filter(x => !placesYear || yearsIn({ ...data.state, years: {} }, x, Date.now()).includes(placesYear))]);
   const chip = x => `<button class="chip" data-code="${x}" aria-pressed="${c.visited.has(x)}" ${fixed.has(x) ? 'disabled' : ''}>${flag(x)} ${esc(countryName(x))}</button>`;
   const group = (name, codes) => codes.length ? `<h3>${name}</h3><div class="chips">${codes.map(chip).join('')}</div>` : '';
   const byName = codes => [...codes].sort((a, b) => countryName(a).localeCompare(countryName(b), 'en-GB')), rest = codes => byName(codes.filter(x => !POPULAR.includes(x)));
   $('places-list').innerHTML = q
     ? group('Results', CODES.filter(x => countryName(x).toLowerCase().includes(q))) || '<p class="dim">No match.</p>'
     : group('Popular', POPULAR) + Object.entries(CONTINENTS).map(([name, codes]) => group(name, rest(codes))).join('') + group('Territories', rest(TERRITORIES));
-  $('places-total').textContent = `${countries(c.have)}, ${percentText(c)} of the world`;
+  $('places-total').textContent = `${countries(c.have)}, ${percentText(c)} of the world${placesYear ? ` in ${placesYear}` : ''}`;
 }
 
-function openPlaces() {
+let placesYear = null; // opened from a year's map, so the ticks are for that year
+function openPlaces(year = null) {
+  placesYear = year;
+  $('places-note').hidden = !year;
+  $('places-note').textContent = `Countries you tick go on your ${year} map and count in All Time too.`;
+  $('places-title').textContent = year ? `Where did you go in ${year}?` : 'Where have you been?';
   $('places-search').value = '';
   $('places-home').value = data.state.home;
   $('challenge').hidden = !toBeat;
@@ -1270,7 +1364,7 @@ function openPlaces() {
 
 $('world').addEventListener('click', e => {
   const b = e.target.closest('button');
-  if (b?.id === 'add-places') openPlaces();
+  if (b?.id === 'add-places') openPlaces(library === 'map' ? worldYear : null);
   if (b?.id === 'open-score') openScore();
   if (b?.dataset.stamp) openStamp(b.dataset.stamp);
   if (b?.id === 'world-past') openPast();
@@ -1287,8 +1381,11 @@ $('places-home').addEventListener('change', async e => {
 $('places-list').addEventListener('click', async e => {
   const code = e.target.closest('button')?.dataset.code, s = data.state;
   if (!code) return;
-  if (s.visited.includes(code) && s.years) delete s.years[code];
-  s.visited = s.visited.includes(code) ? s.visited.filter(c => c !== code) : [...s.visited, code];
+  if (placesYear) { // only changes that year, and a country with a year always counts in All Time
+    const had = s.years?.[code] ?? [];
+    (s.years ??= {})[code] = had.includes(placesYear) ? had.filter(y => y !== placesYear) : [...had, placesYear];
+  } else if (myScore().visited.has(code)) { s.visited = s.visited.filter(c => c !== code); if (s.years) delete s.years[code]; }
+  else s.visited = [...s.visited, code];
   renderPlaces();
   document.querySelector(`[data-code="${code}"]`)?.focus({ preventScroll: true });
   if (tab() === 'world') renderWorld();
@@ -1648,7 +1745,7 @@ render();
 loadRegions().then(() => { if (tab() === 'world' || tab() === 'today' && activeTrip(data.state)) render(); });
 readChallenge();
 if (data.state.locationOn) checkCountry();
-setInterval(() => { if (!document.hidden && tab() === 'today' && activeTrip(data.state) && !document.querySelector('dialog[open]')) renderToday(); }, 30000);
+setInterval(() => { if (!document.hidden && !swipe?.on && tab() === 'today' && activeTrip(data.state) && !document.querySelector('dialog[open]')) renderToday(); }, 30000);
 
 /** Reloads into a newer version if there is one. It never interrupts an open sheet or photos being added, and tries each version only once. */
 async function update() {

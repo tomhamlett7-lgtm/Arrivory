@@ -370,3 +370,11 @@ test('years added by hand survive a backup, and join ones already here', async (
   const b = await B.readBackup(packed(from));
   assert.deepEqual(B.mergeBackup({ ...L.newState('GB'), years: { US: [2024] } }, [], b).state.years, { US: [2024, 2019] });
 });
+
+test('a country with any year always counts in All Time, even after its trip is deleted', () => {
+  const s = { ...L.newState('GB'), years: { ES: [2026], FR: [] } };
+  const all = L.completion(s);
+  assert.deepEqual([...all.visited].sort(), ['ES', 'GB']);
+  assert.equal(all.continents.find(c => c.name === 'Europe').have, 2);
+  for (const code of L.completionIn(s, 2026, Date.now()).visited) assert.ok(all.visited.has(code));
+});
