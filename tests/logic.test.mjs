@@ -321,3 +321,27 @@ test('a past trip can be added, and only with sensible dates', () => {
   assert.equal(add('FR', '2027-01-01', '2027-01-02').endedAt, now);
   assert.equal(L.activeTrip(s), null);
 });
+
+test('changes to a post are applied without touching the original', () => {
+  const post = { title: 'Spain 2026', count: '4 Jul', about: '3 photos', card: ['a', 'b'], items: ['x', 'y', 'z'].map(key => ({ key })) };
+  const keys = e => L.editedPost(post, e).items.map(i => i.key).join('');
+  assert.equal(keys(), 'xyz');
+  assert.equal(keys({ order: ['z', 'x'] }), 'zxy'); // one picked later goes at the end
+  assert.equal(keys({ order: ['z', 'x', 'y'], hidden: ['z'] }), 'xy');
+  assert.equal(keys({ hidden: ['x', 'y', 'z'] }), 'xyz'); // a post needs a photo
+  const d = L.editedPost(post, { title: 'Lads', back: 'navy', labels: false });
+  assert.deepEqual([d.title, d.count, d.card, d.look], ['Lads', '4 Jul', ['Lads', 'b'], { back: 'navy', heading: true, labels: false }]);
+  assert.equal(post.title, 'Spain 2026');
+  const counted = { ...post, words: n => ({ about: `${n} photos` }) };
+  assert.equal(L.editedPost(counted, { hidden: ['x'] }).about, '2 photos');
+  assert.equal(L.editedPost(counted, { hidden: ['x'], line: 'Mine' }).about, 'Mine');
+});
+
+test('edited posts and book messages survive a backup', async () => {
+  const from = real();
+  from.state.posts = { t1: { title: 'Lads', back: 'navy', order: ['b', 'a'], hidden: ['a'] } };
+  from.state.bookMessages = { t1: 'For Sam' };
+  const { state } = B.mergeBackup(L.newState('GB'), [], await B.readBackup(packed(from)));
+  assert.deepEqual(state.posts.t1, { title: 'Lads', line: '', back: 'navy', heading: true, labels: true, order: ['b', 'a'], hidden: ['a'] });
+  assert.equal(state.bookMessages.t1, 'For Sam');
+});

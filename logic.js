@@ -127,6 +127,17 @@ export function formatsFor(count) {
   return ['carousel', 'grid', 'story'];
 }
 
+/** A post with someone's own changes: { title, line, back, heading, labels, order, hidden }. Items are known by their `key`. The first item leads. */
+export function editedPost(post, edit = {}) {
+  const hidden = new Set(edit.hidden), order = new Map((edit.order ?? []).map((key, i) => [key, i])), place = i => order.get(i.key) ?? Infinity;
+  const items = post.items.filter(i => !hidden.has(i.key)).sort((a, b) => place(a) === place(b) ? 0 : place(a) - place(b));
+  const { title, line } = edit;
+  // With photos left out, the counts have to match what's shown. `words` writes them again.
+  if (items.length && items.length < post.items.length) post = { ...post, ...post.words?.(items.length), items: post.items };
+  return { ...post, items: items.length ? items : post.items, title: title || post.title, count: line || post.count, about: line || post.about, card: [title || post.card[0], line || post.card[1]],
+    look: { back: edit.back, heading: edit.heading !== false, labels: edit.labels !== false } };
+}
+
 // World completion: the 193 members of the United Nations, plus Vatican City and Palestine.
 
 export const CONTINENTS = {

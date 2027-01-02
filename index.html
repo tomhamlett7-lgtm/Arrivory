@@ -81,6 +81,12 @@
   <input id="file-extra" type="file" accept="image/*" multiple aria-label="Add photos from your library" tabindex="-1">
   <div id="album-body"></div>
 </dialog>
+<dialog id="edit" aria-labelledby="edit-title">
+  <header><span></span><h2 id="edit-title">Edit your post</h2><button data-close class="strong">Done</button></header>
+  <div id="edit-preview" role="group" aria-label="Preview" tabindex="0"></div>
+  <ul class="list"><li><label class="row" for="edit-name">Title<input id="edit-name" maxlength="40" autocomplete="off"></label></li><li><label class="row" for="edit-line">Small text<input id="edit-line" maxlength="60" autocomplete="off"></label></li></ul>
+  <div id="edit-body"></div>
+</dialog>
 <dialog id="past" aria-labelledby="past-title">
   <header><button data-close>Cancel</button><h2 id="past-title">Add a past trip</h2><button id="past-save" class="strong">Next</button></header>
   <ul class="list"><li><label class="row" for="past-country">Country<select id="past-country"></select></label></li>
