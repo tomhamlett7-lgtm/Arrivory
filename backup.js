@@ -47,7 +47,10 @@ export async function readBackup(file) {
     for (const [code, names] of Object.entries(d.split ?? {})) split[good(COUNTRY, code)] = names.map(String);
     for (const [key, id] of Object.entries(d.covers)) covers[good(/^\d{1,6}-[A-Z]{2}$/, key)] = good(ID, id);
     const posts = {}, bookMessages = {}, keys = list => (list ?? []).map(k => good(ID, k));
-    for (const [key, e] of Object.entries(d.posts ?? {})) posts[good(ID, key)] = { title: String(e.title ?? '').slice(0, 40), line: String(e.line ?? '').slice(0, 60), back: good(/^[a-z]{1,20}$/, e.back ?? 'black'), heading: e.heading !== false, labels: e.labels !== false, order: keys(e.order), hidden: keys(e.hidden) };
+    const share = (n, most = 1) => Math.max(0, Math.min(most, time(n))), word = (x, or) => good(/^[a-z]{1,20}$/, x ?? or);
+    const sticker = s => ({ id: good(/^(art|say|stamp):.{1,120}$/u, s.id), on: good(ID, s.on), x: share(s.x), y: share(s.y), size: share(s.size), turn: time(s.turn) % 360 });
+    for (const [key, e] of Object.entries(d.posts ?? {})) posts[good(ID, key)] = { font: word(e.font, 'clean'), crops: Object.fromEntries(Object.entries(e.crops ?? {}).map(([id, c]) => [good(ID, id), { x: share(c.x), y: share(c.y), z: Math.max(1, share(c.z, 3)) }])),
+      stickers: Object.fromEntries(Object.entries(e.stickers ?? {}).map(([f, list]) => [word(f), list.slice(0, 40).map(sticker)])), title: String(e.title ?? '').slice(0, 40), line: String(e.line ?? '').slice(0, 60), back: word(e.back, 'black'), heading: e.heading !== false, labels: e.labels !== false, order: keys(e.order), hidden: keys(e.hidden) };
     for (const [key, words] of Object.entries(d.bookMessages ?? {})) bookMessages[good(ID, key)] = String(words).slice(0, 160);
     return { posts, bookMessages, home: good(COUNTRY, d.home), visited: d.visited.map(c => good(COUNTRY, c)), trips, photos, regions, split, covers, leftOut: (d.leftOut ?? []).map(id => good(ID, id)) };
   } catch { throw new Error(BROKEN); }

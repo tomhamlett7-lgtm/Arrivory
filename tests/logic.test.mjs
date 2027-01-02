@@ -330,8 +330,10 @@ test('changes to a post are applied without touching the original', () => {
   assert.equal(keys({ order: ['z', 'x', 'y'], hidden: ['z'] }), 'xy');
   assert.equal(keys({ hidden: ['x', 'y', 'z'] }), 'xyz'); // a post needs a photo
   const d = L.editedPost(post, { title: 'Lads', back: 'navy', labels: false });
-  assert.deepEqual([d.title, d.count, d.card, d.look], ['Lads', '4 Jul', ['Lads', 'b'], { back: 'navy', heading: true, labels: false }]);
+  assert.deepEqual([d.title, d.count, d.card, d.look], ['Lads', '4 Jul', ['Lads', 'b'], { back: 'navy', font: undefined, heading: true, labels: false }]);
   assert.equal(post.title, 'Spain 2026');
+  const cropped = L.editedPost({ ...post, items: [{ key: 'x', photo: { id: 'p1' } }, { key: 'y', photo: { id: 'p2' } }] }, { crops: { p1: { x: 0, y: 1, z: 2 } } });
+  assert.deepEqual(cropped.items.map(i => i.crop), [{ x: 0, y: 1, z: 2 }, undefined]);
   const counted = { ...post, words: n => ({ about: `${n} photos` }) };
   assert.equal(L.editedPost(counted, { hidden: ['x'] }).about, '2 photos');
   assert.equal(L.editedPost(counted, { hidden: ['x'], line: 'Mine' }).about, 'Mine');
@@ -339,9 +341,11 @@ test('changes to a post are applied without touching the original', () => {
 
 test('edited posts and book messages survive a backup', async () => {
   const from = real();
-  from.state.posts = { t1: { title: 'Lads', back: 'navy', order: ['b', 'a'], hidden: ['a'] } };
+  from.state.posts = { t1: { title: 'Lads', back: 'navy', order: ['b', 'a'], hidden: ['a'], font: 'hand', crops: { a: { x: .2, y: 7, z: 9 } }, stickers: { grid: [{ id: 'stamp:ES/Andalucía', on: 'all', x: .5, y: .5, size: .3, turn: 20 }] } } };
   from.state.bookMessages = { t1: 'For Sam' };
   const { state } = B.mergeBackup(L.newState('GB'), [], await B.readBackup(packed(from)));
-  assert.deepEqual(state.posts.t1, { title: 'Lads', line: '', back: 'navy', heading: true, labels: true, order: ['b', 'a'], hidden: ['a'] });
+  assert.deepEqual(state.posts.t1, { title: 'Lads', line: '', back: 'navy', heading: true, labels: true, order: ['b', 'a'], hidden: ['a'], font: 'hand', crops: { a: { x: .2, y: 1, z: 3 } }, stickers: from.state.posts.t1.stickers });
+  from.state.posts.t1.stickers.grid[0].x = 'x';
+  await assert.rejects(B.readBackup(packed(from)));
   assert.equal(state.bookMessages.t1, 'For Sam');
 });

@@ -102,11 +102,11 @@ export function stamp(key, name, note, art = '', gold = false) {
 
 const LIGHT = ['#1f4fbf', '#b3261e', '#176b3a', '#6a35a8', '#0b6b78', '#9a4a00'];
 
-/** The same stamp as a picture address, with its styles built in, for drawing on a card. */
-export function stampPicture(key, name, note, art, gold) {
+/** The same stamp as a picture address, with its styles built in, for drawing on a card. `paper` fills it in, so it can be read on a photo. */
+export function stampPicture(key, name, note, art, gold, paper = 'none') {
   const colour = gold ? '#8a6200' : LIGHT[inkOf(key)];
   const svg = stamp(key, name, note, art, gold).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" ')
-    .replace('>', `><style>.edge>*{fill:${gold ? '#ffe9a8' : 'none'};stroke:${colour};stroke-width:${gold ? 5 : 3.4}}.inner>*{fill:none;stroke:${colour};stroke-width:1.2;stroke-dasharray:3 2.6}.solid,text{fill:${colour}}text{text-anchor:middle;font:800 20px -apple-system,system-ui,"Helvetica Neue",Arial,sans-serif}</style>`)
+    .replace('>', `><style>.edge>*{fill:${gold ? '#ffe9a8' : paper};stroke:${colour};stroke-width:${gold ? 5 : 3.4}}.inner>*{fill:none;stroke:${colour};stroke-width:1.2;stroke-dasharray:3 2.6}.solid,text{fill:${colour}}text{text-anchor:middle;font:800 20px -apple-system,system-ui,"Helvetica Neue",Arial,sans-serif}</style>`)
     .replace(/font-size="([\d.]+)"/g, 'style="font-size:$1px"');
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }

@@ -84,8 +84,16 @@
 <dialog id="edit" aria-labelledby="edit-title">
   <header><span></span><h2 id="edit-title">Edit your post</h2><button data-close class="strong">Done</button></header>
   <div id="edit-preview" role="group" aria-label="Preview" tabindex="0"></div>
-  <ul class="list"><li><label class="row" for="edit-name">Title<input id="edit-name" maxlength="40" autocomplete="off"></label></li><li><label class="row" for="edit-line">Small text<input id="edit-line" maxlength="60" autocomplete="off"></label></li></ul>
+  <div class="switch" role="group" aria-label="What to change"><button data-tab="style" aria-pressed="true">Style</button><button data-tab="photos">Photos</button><button data-tab="stickers">Stickers</button></div>
+  <ul class="list" id="edit-words"><li><label class="row" for="edit-name">Title<input id="edit-name" maxlength="40" autocomplete="off"></label></li><li><label class="row" for="edit-line">Small text<input id="edit-line" maxlength="60" autocomplete="off"></label></li></ul>
   <div id="edit-body"></div>
+</dialog>
+<dialog id="crop" aria-labelledby="crop-title">
+  <header><button data-close>Cancel</button><h2 id="crop-title">Crop photo</h2><button id="crop-save" class="strong">Done</button></header>
+  <div id="crop-frame" role="img" aria-label="Your photo, cropped"></div>
+  <ul class="list"><li><label class="row" for="crop-zoom">Zoom<input id="crop-zoom" type="range" min="1" max="3" step="0.01"></label></li></ul>
+  <p class="note">Drag the photo to move it, or pinch to zoom. Your original photo isn't changed.</p>
+  <ul class="list"><li><button class="row red" id="crop-reset"></button></li></ul>
 </dialog>
 <dialog id="past" aria-labelledby="past-title">
   <header><button data-close>Cancel</button><h2 id="past-title">Add a past trip</h2><button id="past-save" class="strong">Next</button></header>

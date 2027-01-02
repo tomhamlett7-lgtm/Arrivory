@@ -1,6 +1,7 @@
 import { addPastTrip, editedPost, WINDOW_HOURS, newState, activeTrip, arrive, windowAt, photoOnDay, dayOf, sectionsOf, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, loadPhoto, fullPicture, putExtra, removePhoto, toBlob, toJpeg, shrink, shrinkTo, scaled } from './store.js';
-import { FORMATS, BACKS, drawScore as paintScore } from './pictures.js';
+import { FORMATS, BACKS, FONTS, loadFont, drawPost, drawCrop, spaceOf, drawScore as paintScore } from './pictures.js';
+import { STICKERS, stickerPicture } from './stickers.js';
 import { drawMap, countryView, aroundView } from './map.js';
 import { account, accountsOn, sendCode, signIn, setOffers, finishAccount, signOut, deleteAccount, OFFERS } from './account.js';
 import { pagesOf, drawPage, makePdf } from './book.js';
@@ -9,7 +10,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2027-01-02.7';
+const VERSION = '2027-01-02.8';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -653,23 +654,26 @@ function renderBooks(top, years, trips) {
 let coverWatch = null;
 
 async function makePictures(original, options) {
-  const turn = ++making, post = editedPost(original, data.state.posts?.[original.key]);
+  const turn = ++making, edit = data.state.posts?.[original.key], post = editedPost(original, edit);
   showResult(null);
   try {
     const items = [];
     // One at a time and only as big as they'll be drawn, so a long trip doesn't run the phone out of memory.
     for (const i of post.items) {
-      items.push({ ...i, img: scaled(await loadPhoto(i.photo), items.length < 19 ? 1800 : 500), selfie: i.withSelfie ? await loadPhoto(i.photo, 'selfie') : null });
+      items.push({ ...i, img: scaled(await loadPhoto(i.photo), Math.min(2400, (items.length < 20 ? 1800 : 500) * (i.crop?.z ?? 1))), selfie: i.withSelfie ? await loadPhoto(i.photo, 'selfie') : null });
       if (turn !== making) return;
     }
-    const d = { ...post, items };
+    const d = { ...post, items }, stickers = await loadStickers(edit?.stickers?.[format] ?? []);
+    await loadFont(edit?.font);
+    if (turn !== making) return;
     for (const f of options) {
-      const canvas = FORMATS[f].draw(d, 0.3, true)[0];
+      const canvas = drawPost(f, { ...d, stickers: f === format ? stickers : await loadStickers(edit?.stickers?.[f] ?? []) }, 0.3, true)[0];
+      if (turn !== making) return;
       if (f === 'carousel') canvas.className = 'stack';
       document.querySelector(`[data-preview="${f}"]`)?.replaceChildren(canvas);
     }
     const files = [];
-    for (const canvas of FORMATS[format].draw(d)) {
+    for (const canvas of drawPost(format, { ...d, stickers })) {
       files.push(new File([await toBlob(canvas)], `arrivory-${post.file}-${files.length + 1}.jpg`, { type: 'image/jpeg' }));
       if (turn !== making) return;
     }
@@ -729,12 +733,27 @@ $('recap').addEventListener('click', async e => {
 
 // Editing a post. Changes are kept for each trip or year, and every format uses them.
 
-let editShots = null, editPicked = null, editTurn = 0;
+let editShots = null, editPicked = null, editTurn = 0, editTab = 'style', editSticker = null;
 const postEdit = () => (data.state.posts ??= {})[showing.key] ??= {};
+const stickersOf = () => data.state.posts?.[showing.key]?.stickers?.[format] ?? [];
+
+/** A sticker's picture address: a drawn one, or one of this person's own stamps. Null if it can't be drawn. */
+function stickerSrc(id) {
+  if (!id.startsWith('stamp:')) return stickerPicture(id);
+  const key = id.slice(6), code = key.slice(0, 2), name = key.slice(3);
+  if (!CODES.includes(code)) return null;
+  return name ? stampPicture(key, name.replace(/ \(.*/, ''), countryName(code).toUpperCase(), art[key], false, '#fbf4e4') : stampPicture(code, countryName(code), stampNote(code, firstLandings()), art[code], finished(code), '#fbf4e4');
+}
+/** The stickers on a post, with their pictures loaded. */
+async function loadStickers(list) {
+  const codes = [...new Set(list.filter(s => s.id.startsWith('stamp:')).map(s => s.id.slice(6, 8)))], load = remember();
+  if (codes.length) { await loadRegions(); await loadArt(codes); }
+  return Promise.all(list.map(async s => { const src = stickerSrc(s.id); return { ...s, img: src && await load(src).catch(() => null) }; }));
+}
 
 async function openEdit() {
-  const turn = ++editTurn;
-  editShots = new Map(); editPicked = null;
+  const turn = ++editTurn, codes = [...new Set(showing.photos.map(p => p.code))];
+  editShots = new Map(); editPicked = editSticker = null; editTab = 'style';
   drawEdit();
   $('edit').showModal(); $('edit').scrollTop = 0;
   // Small copies are enough here. The full-size pictures are made after Done.
@@ -745,33 +764,80 @@ async function openEdit() {
       editShots.set(i.key, shot);
     } catch { /* drawn without it */ }
   }
-  drawPreview();
+  await loadFont(data.state.posts?.[showing.key]?.font);
+  if (turn === editTurn) drawPreview();
+  await loadRegions().catch(() => {}); await loadArt(codes);
+  if (turn === editTurn) drawEdit(); // now with the outlines on the stamps
 }
 
 function drawPreview() {
   if (!editShots) return;
-  const d = editedPost(showing, data.state.posts?.[showing.key]), items = d.items.filter(i => editShots.has(i.key)).map(i => ({ ...i, ...editShots.get(i.key) }));
+  const d = editedPost(showing, data.state.posts?.[showing.key]), items = d.items.filter(i => editShots.has(i.key)).map(i => ({ ...i, ...editShots.get(i.key) })), box = $('edit-preview');
   if (items.length < d.items.length) return; // still loading
-  const x = $('edit-preview').scrollLeft;
-  $('edit-preview').replaceChildren(...FORMATS[format].draw({ ...d, items }, .45));
-  $('edit-preview').scrollLeft = x;
+  const x = box.scrollLeft, list = stickersOf();
+  box.replaceChildren(...drawPost(format, { ...d, items }, .45).map(canvas => {
+    const sheet = document.createElement('div');
+    sheet.className = 'sheet'; sheet.dataset.on = canvas.dataset.on;
+    sheet.append(canvas);
+    // Stickers are separate here so they can be dragged. They're drawn into the finished pictures.
+    list.forEach((s, n) => {
+      const src = s.on === canvas.dataset.on && stickerSrc(s.id);
+      if (!src) return;
+      const b = Object.assign(document.createElement('button'), { className: n === editSticker ? 'picked' : '' });
+      b.dataset.sticker = n; b.setAttribute('aria-label', `${stickerName(s.id)} sticker. Use the arrow keys to move it.`);
+      b.append(Object.assign(new Image(), { src, alt: '' }));
+      placeSticker(b, s); sheet.append(b);
+    });
+    return sheet;
+  }));
+  box.scrollLeft = x;
+}
+const stickerName = id => id.startsWith('stamp:') ? `${id.slice(9) || countryName(id.slice(6, 8))} stamp` : STICKERS.find(([x]) => x === id)?.[1] ?? '';
+function placeSticker(b, s) {
+  b.style.left = `${s.x * 100}%`; b.style.top = `${s.y * 100}%`; b.style.width = `${s.size * 100}%`;
+  b.style.setProperty('--turn', `${s.turn}deg`);
+}
+
+const styleTab = (e, d, card) => {
+  const toggle = (name, on, words, small) => `<li><button class="row" role="switch" data-toggle="${name}" aria-checked="${on}"><span>${words}<small>${small}</small></span><i class="toggle"></i></button></li>`;
+  const back = e.back ?? 'black', font = e.font ?? 'clean', full = format === 'grid' || format === 'story' || d.items.some(i => i.photo.wide && !i.crop);
+  return `<h3>Font</h3><div class="faces">${Object.entries(FONTS).map(([id, [name, family]]) => `<button data-font="${id}" aria-pressed="${id === font}" style='font-family:${family}'>${name}</button>`).join('')}</div>
+    <ul class="list">${toggle('heading', d.look.heading, card ? 'Show the words' : 'Show the title', card ? 'On the photo' : format === 'carousel' ? 'On its own front picture' : 'Above the photos')}${card ? '' : toggle('labels', d.look.labels, 'Words on the photos', recapView === 'trips' ? 'The day, and captions on full-size photos' : 'The country names')}</ul>
+    ${full ? `<h3>Background</h3><div class="swatches">${Object.entries(BACKS).map(([id, [name, colour]]) => `<button data-back="${id}" aria-pressed="${id === back}" aria-label="${name}" style="background:${colour}"></button>`).join('')}</div>` : ''}`;
+};
+
+function photosTab(e, d) {
+  const hidden = new Set(e.hidden), order = [...d.items.filter(i => !hidden.has(i.key)), ...showing.items.filter(i => hidden.has(i.key))], one = order.length === 1;
+  if (one) editPicked = order[0].key;
+  const at = order.findIndex(i => i.key === editPicked), out = hidden.has(editPicked), live = order.length - hidden.size;
+  const crop = `<button data-crop ${at < 0 || out ? 'disabled' : ''}>Crop</button>`;
+  return `<div><h3>Your photos</h3><p class="dim">${one ? 'Choose which part of it shows.' : 'Tap a photo, then crop or move it. The first one leads.'}</p></div>
+      <div class="strip">${order.map((i, n) => `<button data-item="${esc(i.key)}" class="${i.key === editPicked ? 'picked' : ''}" aria-pressed="${i.key === editPicked}" aria-label="${hidden.has(i.key) ? 'Left out' : `Photo ${n + 1}`}, ${esc(i.label)}"><span class="tile${hidden.has(i.key) ? ' out' : ''}"><img src="${photoUrl(i.photo)}" alt="" decoding="async"></span></button>`).join('')}</div>
+      ${one ? `<div class="three">${crop}</div>` : `<div class="three four"><button data-move="-1" ${at < 1 || out ? 'disabled' : ''}>Move left</button><button data-move="1" ${at < 0 || out || at >= live - 1 ? 'disabled' : ''}>Move right</button>${crop}<button data-hide ${at < 0 || (!out && live < 2) ? 'disabled' : ''}>${out ? 'Put back' : 'Leave out'}</button></div>
+      <p class="note">This only changes the post. Your book, your picks and the photos themselves stay as they are.</p>`}`;
+}
+
+function stickersTab() {
+  const s = stickersOf()[editSticker], codes = [...new Set(showing.photos.map(p => p.code))];
+  const stamps = codes.flatMap(c => [`stamp:${c}`, ...explored(c).map(n => `stamp:${c}/${n}`)]);
+  const shelf = (ids, kind = '') => `<div class="stickers ${kind}">${ids.map(id => `<button data-add="${esc(id)}" aria-label="Add ${esc(stickerName(id))}"><img src="${esc(stickerSrc(id))}" alt=""></button>`).join('')}</div>`;
+  const drawn = STICKERS.map(([id]) => id);
+  return `${s ? `<ul class="list"><li><label class="row" for="sticker-size">Size<input id="sticker-size" type="range" min="0.06" max="0.9" step="0.01" value="${s.size}"></label></li>
+      <li><label class="row" for="sticker-turn">Turn<input id="sticker-turn" type="range" min="-180" max="180" step="1" value="${s.turn}"></label></li><li><button class="row red" data-remove-sticker>Remove this sticker</button></li></ul>`
+    : `<p class="dim">Tap a sticker to add it, then drag it into place on the picture above.${format === 'carousel' ? ' It goes on the picture in the middle.' : ''}</p>`}
+    <h3>Your stamps</h3>${shelf(stamps, 'tall-ones')}${stamps.length === codes.length ? '<p class="note">Tick the regions you explored in World to get their stamps here too.</p>' : ''}
+    <h3>Stickers</h3>${shelf(drawn.filter(id => id.startsWith('art:')))}${shelf(drawn.filter(id => id.startsWith('say:')), 'wide-ones')}`;
 }
 
 /** The controls. Only the ones that change this format are shown. */
 function drawEdit() {
-  const e = data.state.posts?.[showing.key] ?? {}, d = editedPost(showing, e), hidden = new Set(e.hidden), card = format === 'postcard';
+  const e = data.state.posts?.[showing.key] ?? {}, d = editedPost(showing, e), card = format === 'postcard';
   const usual = editedPost(showing, { hidden: e.hidden }), names = card ? usual.card : [usual.title, format === 'carousel' ? usual.about : usual.count];
   for (const [id, words, normal] of [['edit-name', e.title, names[0]], ['edit-line', e.line, names[1]]]) { $(id).value = words ?? ''; $(id).placeholder = normal; $(id).disabled = !d.look.heading; }
-  const back = e.back ?? 'black', full = format === 'grid' || format === 'story' || showing.items.some(i => i.photo.wide);
-  const order = [...d.items.filter(i => !hidden.has(i.key)), ...showing.items.filter(i => hidden.has(i.key))], at = order.findIndex(i => i.key === editPicked), out = hidden.has(editPicked), live = order.length - hidden.size;
-  const toggle = (name, on, words, small) => `<li><button class="row" role="switch" data-toggle="${name}" aria-checked="${on}"><span>${words}<small>${small}</small></span><i class="toggle"></i></button></li>`;
+  $('edit-words').hidden = editTab !== 'style';
+  for (const b of $('edit').querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', b.dataset.tab === editTab);
   const x = $('edit-body').querySelector('.strip')?.scrollLeft ?? 0;
-  $('edit-body').innerHTML = `<ul class="list">${toggle('heading', d.look.heading, card ? 'Show the words' : 'Show the title', card ? 'On the photo' : format === 'carousel' ? 'On its own front picture' : 'Above the photos')}${card ? '' : toggle('labels', d.look.labels, 'Words on the photos', recapView === 'trips' ? 'The day, and captions on full-size photos' : 'The country names')}</ul>
-    ${full ? `<h3>Background</h3><div class="swatches">${Object.entries(BACKS).map(([id, [name, colour]]) => `<button data-back="${id}" aria-pressed="${id === back}" aria-label="${name}" style="background:${colour}"></button>`).join('')}</div>` : ''}
-    ${order.length > 1 ? `<div><h3>Photo order</h3><p class="dim">Tap a photo, then move it. The first one leads.</p></div>
-      <div class="strip">${order.map((i, n) => `<button data-item="${esc(i.key)}" class="${i.key === editPicked ? 'picked' : ''}" aria-pressed="${i.key === editPicked}" aria-label="${hidden.has(i.key) ? 'Left out' : `Photo ${n + 1}`}, ${esc(i.label)}"><span class="tile${hidden.has(i.key) ? ' out' : ''}"><img src="${photoUrl(i.photo)}" alt="" decoding="async"></span></button>`).join('')}</div>
-      <div class="three"><button data-move="-1" ${at < 1 || out ? 'disabled' : ''}>Move left</button><button data-move="1" ${at < 0 || out || at >= live - 1 ? 'disabled' : ''}>Move right</button><button data-hide ${at < 0 || (!out && live < 2) ? 'disabled' : ''}>${out ? 'Put back' : 'Leave out'}</button></div>
-      <p class="note">Leaving a photo out here only changes the post. It stays in your book and your picks.</p>` : ''}
+  $('edit-body').innerHTML = `${editTab === 'style' ? styleTab(e, d, card) : editTab === 'photos' ? photosTab(e, d) : stickersTab()}
     <ul class="list"><li><button class="row red" data-reset>Undo all my changes</button></li></ul>`;
   if ($('edit-body').querySelector('.strip')) $('edit-body').querySelector('.strip').scrollLeft = x;
   drawPreview();
@@ -781,13 +847,21 @@ for (const [id, name] of [['edit-name', 'title'], ['edit-line', 'line']]) {
   $(id).addEventListener('input', () => { postEdit()[name] = $(id).value.trim(); drawPreview(); });
   $(id).addEventListener('change', () => save());
 }
+$('edit').addEventListener('click', e => {
+  const b = e.target.closest('[data-tab]');
+  if (!b) return;
+  editTab = b.dataset.tab; if (editTab !== 'stickers') editSticker = null;
+  drawEdit(); $('edit').scrollTop = 0;
+});
 $('edit-body').addEventListener('click', async ev => {
   const b = ev.target.closest('button'), e = b && postEdit();
   if (!b) return;
   const shown = () => editedPost(showing, e).items.map(i => i.key);
   let again = '';
+  if ('crop' in b.dataset) return openCrop();
   if (b.dataset.toggle) { const name = b.dataset.toggle; e[name] = e[name] === false; again = `[data-toggle=${name}]`; }
   if (b.dataset.back) { e.back = b.dataset.back; again = `[data-back=${e.back}]`; }
+  if (b.dataset.font) { e.font = b.dataset.font; again = `[data-font=${e.font}]`; await loadFont(e.font); if (!editShots) return; }
   if (b.dataset.item) { editPicked = b.dataset.item; again = `[data-item="${CSS.escape(editPicked)}"]`; }
   if (b.dataset.move) {
     const list = shown(), at = list.indexOf(editPicked), to = at + +b.dataset.move;
@@ -795,13 +869,102 @@ $('edit-body').addEventListener('click', async ev => {
     e.order = list; again = `[data-move="${b.dataset.move}"]`;
   }
   if ('hide' in b.dataset) { const list = e.hidden ?? []; e.hidden = list.includes(editPicked) ? list.filter(k => k !== editPicked) : [...list, editPicked]; again = '[data-hide]'; }
-  if ('reset' in b.dataset) { delete data.state.posts[showing.key]; editPicked = null; again = '[data-reset]'; }
+  if (b.dataset.add) {
+    const list = (e.stickers ??= {})[format] ??= [], id = b.dataset.add, sheets = [...$('edit-preview').children], middle = innerWidth / 2;
+    if (!sheets.length || list.length >= 40) return;
+    const gap = el => { const r = el.getBoundingClientRect(); return Math.abs((r.left + r.right) / 2 - middle); }, on = sheets.reduce((best, el) => gap(el) < gap(best) ? el : best).dataset.on;
+    const step = list.filter(s => s.on === on).length % 5 * .07; // so a second one doesn't land exactly on the first
+    editSticker = list.push({ id, on, x: .36 + step, y: .36 + step, size: id.startsWith('art:') ? .22 : id.startsWith('say:') ? .5 : .36, turn: 0 }) - 1;
+  }
+  if ('removeSticker' in b.dataset) { stickersOf().splice(editSticker, 1); editSticker = null; }
+  if ('reset' in b.dataset) { delete data.state.posts[showing.key]; editPicked = editSticker = null; again = '[data-reset]'; }
   drawEdit();
-  $('edit-body').querySelector(again)?.focus({ preventScroll: true });
+  if (again) $('edit-body').querySelector(again)?.focus({ preventScroll: true });
   if (b.dataset.move) $('edit-body').querySelector('.picked')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (b.dataset.add) $('edit').scrollTop = 0; // back to its size and turn
   if (!b.dataset.item) await save();
 });
+$('edit-body').addEventListener('input', e => {
+  const s = stickersOf()[editSticker], name = { 'sticker-size': 'size', 'sticker-turn': 'turn' }[e.target.id];
+  if (!s || !name) return;
+  s[name] = +e.target.value;
+  placeSticker($('edit-preview').querySelector(`[data-sticker="${editSticker}"]`), s);
+});
+$('edit-body').addEventListener('change', e => { if (e.target.type === 'range') save(); });
+
+const inside = n => Math.max(0, Math.min(1, n));
+$('edit-preview').addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-sticker]');
+  if (!b) return;
+  e.preventDefault();
+  const n = +b.dataset.sticker, s = stickersOf()[n], box = b.parentElement.getBoundingClientRect(), from = [e.clientX, e.clientY, s.x, s.y];
+  b.setPointerCapture(e.pointerId);
+  const move = m => { if (m.pointerId !== e.pointerId) return; s.x = inside(from[2] + (m.clientX - from[0]) / box.width); s.y = inside(from[3] + (m.clientY - from[1]) / box.height); placeSticker(b, s); };
+  const end = async () => { b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end); if (!editShots) return; pickSticker(n); await save(); };
+  b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+});
+function pickSticker(n) { editSticker = n; editTab = 'stickers'; drawEdit(); $('edit-preview').querySelector(`[data-sticker="${n}"]`)?.focus({ preventScroll: true }); }
+$('edit-preview').addEventListener('keydown', async e => {
+  const b = e.target.closest('[data-sticker]'), by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (!b) return;
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); return pickSticker(+b.dataset.sticker); }
+  if (!by) return;
+  e.preventDefault();
+  const s = stickersOf()[b.dataset.sticker];
+  s.x = inside(s.x + by[0] * .02); s.y = inside(s.y + by[1] * .02);
+  placeSticker(b, s); await save();
+});
 $('edit').addEventListener('close', () => { if (!editShots) return; editTurn++; editShots = null; $('edit-preview').replaceChildren(); redrawRecap('#open-edit'); });
+
+// Cropping. Only where to look and how far in are kept, never a changed photo, so it fits every format and can be undone.
+
+let cropping = null;
+async function openCrop() {
+  const d = editedPost(showing, postEdit()), at = d.items.findIndex(i => i.key === editPicked), item = d.items[at];
+  if (!item) return;
+  const [w, h] = spaceOf(format, d, at), k = 700 / Math.max(w, h), mine = cropping = { item, w: w * k, h: h * k, crop: { x: .5, y: .5, z: 1, ...item.crop }, img: null, fingers: new Map() };
+  $('crop-frame').replaceChildren(); $('crop-zoom').value = mine.crop.z;
+  $('crop-reset').textContent = item.photo.wide ? 'Show the whole photo' : 'Undo this crop';
+  $('crop-save').disabled = true;
+  $('crop').showModal();
+  try { mine.img = scaled(await loadPhoto(item.photo), 1600); } catch { mine.img = editShots?.get(item.key)?.img ?? null; }
+  if (cropping !== mine || !mine.img) return;
+  $('crop-save').disabled = false;
+  drawCropping();
+}
+function drawCropping() {
+  if (!cropping?.img) return;
+  $('crop-zoom').value = cropping.crop.z;
+  $('crop-frame').replaceChildren(drawCrop(cropping.img, cropping.w, cropping.h, cropping.crop));
+}
+$('crop-zoom').oninput = () => { if (cropping) { cropping.crop.z = +$('crop-zoom').value; drawCropping(); } };
+$('crop-frame').addEventListener('pointerdown', e => { if (!cropping?.img) return; e.preventDefault(); $('crop-frame').setPointerCapture(e.pointerId); cropping.fingers.set(e.pointerId, [e.clientX, e.clientY]); });
+$('crop-frame').addEventListener('pointermove', e => {
+  const c = cropping, was = c?.fingers.get(e.pointerId);
+  if (!was || !c.img) return;
+  const spread = () => { const [a, b] = [...c.fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }, two = c.fingers.size === 2, before = two && spread();
+  c.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (two) c.crop.z = Math.max(1, Math.min(3, c.crop.z * spread() / (before || 1)));
+  else {
+    // How much of the photo is hidden each way decides how far a drag moves it.
+    const box = $('crop-frame').firstChild.getBoundingClientRect(), s = Math.max(box.width / c.img.width, box.height / c.img.height) * c.crop.z;
+    const spareX = c.img.width * s - box.width, spareY = c.img.height * s - box.height;
+    if (spareX > 1) c.crop.x = inside(c.crop.x - (e.clientX - was[0]) / spareX);
+    if (spareY > 1) c.crop.y = inside(c.crop.y - (e.clientY - was[1]) / spareY);
+  }
+  drawCropping();
+});
+for (const type of ['pointerup', 'pointercancel']) $('crop-frame').addEventListener(type, e => cropping?.fingers.delete(e.pointerId));
+async function keepCrop(crop) {
+  const e = postEdit(), id = cropping.item.photo.id;
+  e.crops = { ...e.crops, [id]: crop };
+  if (!crop) delete e.crops[id];
+  $('crop').close(); drawEdit();
+  await save();
+}
+$('crop-save').onclick = () => keepCrop(cropping.crop);
+$('crop-reset').onclick = () => keepCrop(null);
+$('crop').addEventListener('close', () => { cropping = null; $('crop-frame').replaceChildren(); });
 
 function openCover(c) {
   $('cover-title').textContent = countryName(c.code);

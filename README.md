@@ -14,6 +14,8 @@ On an iPhone, open the link in Safari and choose Share, then Add to Home Screen.
 - `app.js`: the screens
 - `store.js`: saving trips and photos
 - `backup.js`: backup files, and restoring them
+- `stickers.js`: stickers for posts
+- `fonts/`: fonts for posts, with their licences
 - `uploads.js`: extra photos from the library, and finding when they were taken
 - `book.js`: travel books, as A5 pages and a PDF for printing
 - `account.js`: signing in with a code sent by email. Switched off with `OPEN` until emails can be sent
