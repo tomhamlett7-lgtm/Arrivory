@@ -1,4 +1,4 @@
-import { WINDOW_HOURS, newState, activeTrip, arrive, windowAt, photoOnDay, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
+import { addPastTrip, WINDOW_HOURS, newState, activeTrip, arrive, windowAt, photoOnDay, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, loadPhoto, fullPicture, putExtra, removePhoto, toBlob, toJpeg, shrink, shrinkTo, scaled } from './store.js';
 import { FORMATS, drawScore as paintScore } from './pictures.js';
 import { drawMap, countryView, aroundView } from './map.js';
@@ -9,7 +9,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2027-01-02.1';
+const VERSION = '2027-01-02.2';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -147,7 +147,8 @@ function renderToday() {
       ${setUp ? '' : `<h3>Set up</h3><ul class="list"><li><label class="row" for="setup-home">Home country<select id="setup-home">${countryOptions(s.home)}</select></label></li></ul>`}
       ${place.replace('</ul>', manual)}
       <h3>Not going anywhere yet?</h3>
-      <ul class="list"><li><button class="row" data-do="score"><span>What's your world score?<small>Tick your countries, then challenge a friend</small></span><span class="chev"></span></button></li></ul>`;
+      <ul class="list"><li><button class="row" data-do="past"><span>Add a past trip<small>Upload photos from somewhere you've been</small></span><span class="chev"></span></button></li>
+      <li><button class="row" data-do="score"><span>What's your world score?<small>Tick your countries, then challenge a friend</small></span><span class="chev"></span></button></li></ul>`;
     return;
   }
   const w = windowAt(trip, now), photo = photoOnDay(trip, data.photos, w.day), left = w.closes - now;
@@ -180,7 +181,7 @@ function renderToday() {
 }
 
 // Trips need an account. The map and the score don't.
-const NEEDS_ACCOUNT = ['check', 'where', 'camera', 'album'];
+const NEEDS_ACCOUNT = ['check', 'where', 'camera', 'album', 'past'];
 $('today').addEventListener('click', async e => {
   const b = e.target.closest('button'), trip = activeTrip(data.state), picker = e.target.closest('label[for^=file-]');
   if ((picker || NEEDS_ACCOUNT.includes(b?.dataset.do)) && accountsOn() && !account()) {
@@ -200,6 +201,7 @@ $('today').addEventListener('click', async e => {
   if (act === 'camera') openCamera();
   if (act === 'trip-recap') openTripRecap(b.dataset.trip);
   if (act === 'album') openAlbum(b.dataset.trip);
+  if (act === 'past') openPast();
   if (act === 'landing') openLanding(trip);
   if (act === 'regions') openStamp(trip.code);
   if (act === 'passing') { data.state.trips = data.state.trips.filter(t => t !== trip); await save(); render(); }
@@ -413,8 +415,8 @@ const tile = (p, extra = '', on = false) => `<button class="tile${on ? ' on' : '
 
 function renderDiary() {
   const years = yearsOf(data.photos, data.state.covers);
-  $('diary').innerHTML = `<div class="top"><h1>Diary</h1></div>${years.length ? '' : `<div class="card"><h2>No photos yet</h2><p class="dim">Each day's photo lands here, grouped by country.</p></div>`}
-    ${data.state.trips.length ? '<button class="big soft" data-album>Add trip photos</button>' : ''}
+  $('diary').innerHTML = `<div class="top"><h1>Diary</h1></div>${years.length ? '' : `<div class="card"><h2>No photos yet</h2><p class="dim">Each day's photo lands here, grouped by country. Been somewhere already? Add photos from a past trip.</p></div>`}
+    <button class="big${years.length ? ' soft' : ''}" data-album>Add trip photos</button>
     ${years.map(y => `<h2>${y.year}</h2>${[...y.countries].reverse().map(c => `<div class="head"><h3>${flag(c.code)} ${esc(countryName(c.code))}</h3><span class="dim">${plural(c.photos.length, 'photo')}</span></div>
       <div class="grid">${c.photos.map(p => tile(p, `<span>${dateOf(p, shortDate)}</span>`)).join('')}</div>`).join('')}`).join('')}
     ${data.photos.some(p => p.extra) ? '<p class="note">The clock marks your timed daily photos.</p>' : ''}`;
@@ -459,11 +461,29 @@ let albumTrip = null, adding = false;
 function openAlbum(id = null) {
   const trips = allTrips(true);
   albumTrip = trips.find(t => t.trip.id === id)?.trip.id ?? trips[0]?.trip.id;
-  if (!albumTrip) return;
+  if (!albumTrip) return openPast();
   drawAlbum();
   if (!adding) albumStatus('');
-  $('album').showModal(); $('album').scrollTop = 0;
+  if (!$('album').open) $('album').showModal();
+  $('album').scrollTop = 0;
 }
+
+function openPast() {
+  const d = new Date(), today = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  $('past-country').innerHTML = `<option value="">Choose</option>${countryOptions('')}`;
+  $('past-from').value = $('past-to').value = $('past-problem').textContent = '';
+  $('past-from').max = $('past-to').max = today;
+  $('past').showModal();
+}
+$('past-from').onchange = () => { if (!$('past-to').value) $('past-to').value = $('past-from').value; };
+$('past-save').onclick = async () => {
+  const trip = addPastTrip(data.state, $('past-country').value, $('past-from').value, $('past-to').value, Date.now(), newId());
+  if (trip.problem) { $('past-problem').textContent = trip.problem; return; }
+  data.state.ready = true;
+  await save();
+  $('past').close();
+  openAlbum(trip.id);
+};
 const albumStatus = text => { if ($('album-status')) $('album-status').textContent = text; };
 
 function drawAlbum() {
@@ -471,16 +491,23 @@ function drawAlbum() {
   if (!t) return;
   const best = t.photos.filter(p => !out.has(p.id)).length, cell = p => `<button class="tile${out.has(p.id) ? '' : ' on'}" data-best="${esc(p.id)}" aria-pressed="${!out.has(p.id)}" aria-label="${dateOf(p)}${p.caption ? `, ${esc(p.caption)}` : ''}"><img src="${photoUrl(p)}" alt="" loading="lazy" decoding="async"><span>${p.undated ? '' : shortDate(p.at)}</span></button>`;
   const group = (name, about, list) => list.length ? `<div class="head"><h3>${name}</h3><span class="dim">${about}</span></div><div class="grid">${list.map(cell).join('')}</div>` : '';
-  $('album-body').innerHTML = `<ul class="list"><li><label class="row" for="album-trip">Trip<select id="album-trip" class="tint">${trips.map(x => `<option value="${esc(x.trip.id)}" ${x === t ? 'selected' : ''}>${esc(tripTitle(x))}</option>`).join('')}</select></label></li></ul>
+  $('album-body').innerHTML = `<ul class="list"><li><label class="row" for="album-trip">Trip<select id="album-trip" class="tint">${trips.map(x => `<option value="${esc(x.trip.id)}" ${x === t ? 'selected' : ''}>${esc(tripTitle(x))}</option>`).join('')}</select></label></li>
+      <li><button class="row tint" data-past>Add a past trip</button></li></ul>
     <label for="file-extra" class="big${adding ? ' busy' : ''}" tabindex="0" role="button">Add photos from your library</label>
     <p id="album-status" class="dim" role="status">${esc(said)}</p>
     ${t.photos.length ? `<div><h2 id="album-count">${best} of ${t.photos.length} picked</h2><p class="dim">Tap your best ones. They go in your recap and travel book.</p></div>` : '<p class="dim">Photos you add stay on this phone, like the rest. Your timed daily photo carries on as normal.</p>'}
     ${group('Daily photos', 'Timed', t.photos.filter(p => !p.extra))}${group('Added by you', 'From your library', t.photos.filter(p => p.extra))}
-    ${t.photos.length ? '<p class="note">To see one full size, caption it or delete it, open it in your Diary.</p>' : ''}`;
+    ${t.photos.length ? '<p class="note">To see one full size, caption it or delete it, open it in your Diary.</p>' : t.trip.endedAt && !adding ? '<ul class="list"><li><button class="row red" data-remove>Remove this trip</button></li></ul>' : ''}`;
 }
 
 $('album-body').addEventListener('change', e => { if (e.target.id === 'album-trip') { albumTrip = e.target.value; if (!adding) albumStatus(''); drawAlbum(); } });
 $('album-body').addEventListener('click', async e => {
+  if (e.target.closest('[data-past]')) return openPast();
+  if (e.target.closest('[data-remove]')) { // only offered while the trip has no photos
+    data.state.trips = data.state.trips.filter(t => t.id !== albumTrip);
+    await save();
+    return data.state.trips.length ? openAlbum() : $('album').close();
+  }
   const b = e.target.closest('[data-best]');
   if (!b) return;
   const id = b.dataset.best, s = data.state, out = s.leftOut ?? [], on = out.includes(id);
@@ -559,7 +586,7 @@ function renderRecap() {
     <div class="switch" role="group" aria-label="Recap of"><button data-recap="years" aria-pressed="${!isTrip}">Year</button><button data-recap="trips" aria-pressed="${isTrip}">Trips</button></div>`;
   if (!y) {
     making++; showing = null;
-    $('recap').innerHTML = `${top}<div class="card"><h2>${isTrip ? 'Your trips go here' : 'Your year goes here'}</h2><p class="dim">${isTrip ? `Take a photo on a trip and you can turn it into its own post, such as Spain ${new Date().getFullYear()}.` : 'On 31 December, pick a format and share your countries to Instagram.'}</p></div>`;
+    $('recap').innerHTML = `${top}<div class="card"><h2>${isTrip ? 'Your trips go here' : 'Your year goes here'}</h2><p class="dim">${isTrip ? `Take a photo on a trip and you can turn it into its own post, such as Spain ${new Date().getFullYear()}.` : 'On 31 December, pick a format and share your countries to Instagram.'}</p><button class="big soft" data-album>Add trip photos</button></div>`;
     return;
   }
   recapYear = y.year; recapTrip = t?.trip.id ?? null;

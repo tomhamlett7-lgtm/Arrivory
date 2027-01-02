@@ -81,6 +81,14 @@
   <input id="file-extra" type="file" accept="image/*" multiple aria-label="Add photos from your library" tabindex="-1">
   <div id="album-body"></div>
 </dialog>
+<dialog id="past" aria-labelledby="past-title">
+  <header><button data-close>Cancel</button><h2 id="past-title">Add a past trip</h2><button id="past-save" class="strong">Next</button></header>
+  <ul class="list"><li><label class="row" for="past-country">Country<select id="past-country"></select></label></li>
+    <li><label class="row" for="past-from">First day<input id="past-from" type="date"></label></li>
+    <li><label class="row" for="past-to">Last day<input id="past-to" type="date"></label></li></ul>
+  <p class="note">Next, add your photos. Each one goes on the day it was taken. The country counts in your World tab too.</p>
+  <p id="past-problem" class="problem note" role="alert"></p>
+</dialog>
 <dialog id="stamp" aria-label="Stamp"></dialog>
 <dialog id="places" aria-labelledby="places-title">
   <header><span></span><h2 id="places-title">Where have you been?</h2><button data-close class="strong">Done</button></header>

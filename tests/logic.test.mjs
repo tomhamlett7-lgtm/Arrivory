@@ -298,3 +298,16 @@ test('added photos and your picks survive a backup', async () => {
   // Picked again since the backup: restoring doesn't undo that.
   assert.deepEqual(B.mergeBackup({ ...from.state, leftOut: [] }, from.photos, await B.readBackup(packed(from))).state.leftOut, []);
 });
+
+test('a past trip can be added, and only with sensible dates', () => {
+  const now = new Date(2027, 0, 2, 13).getTime(), s = L.newState('GB');
+  const add = (...a) => L.addPastTrip(s, ...a, now, 'p' + s.trips.length);
+  for (const bad of [['', '2026-08-01', '2026-08-05'], ['GB', '2026-08-01', '2026-08-05'], ['ES', '', ''], ['ES', '2026-08-05', '2026-08-01'], ['ES', '2027-03-01', '2027-03-05']]) assert.ok(add(...bad).problem);
+  const spain = add('ES', '2026-08-01', '2026-08-05');
+  assert.equal(spain.landedAt, new Date(2026, 7, 1).getTime());
+  assert.ok(add('ES', '2026-08-05', '2026-08-09').problem);
+  add('IT', '2026-05-01', '2026-05-01');
+  assert.deepEqual(s.trips.map(t => t.code), ['IT', 'ES']);
+  assert.equal(add('FR', '2027-01-01', '2027-01-02').endedAt, now);
+  assert.equal(L.activeTrip(s), null);
+});

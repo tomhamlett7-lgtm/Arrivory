@@ -28,6 +28,20 @@ export function arrive(state, code, now, id) {
   return trip;
 }
 
+/** Adds a trip you've already been on, from its first and last day as YYYY-MM-DD. Returns the trip, or what's wrong as { problem }. */
+export function addPastTrip(state, code, first, last, now, id) {
+  const from = new Date(`${first}T00:00`).getTime(), lastDay = new Date(`${last}T23:59`).getTime(), to = Math.min(lastDay, now);
+  if (!code) return { problem: 'Choose a country.' };
+  if (code === state.home) return { problem: "That's your home country. Trips are for places abroad." };
+  if (!from || !lastDay) return { problem: 'Add the first and last day.' };
+  if (from > lastDay) return { problem: 'The last day is before the first day.' };
+  if (from > now || lastDay - now > DAY) return { problem: "Those dates are in the future. Arrivory starts that trip when you land." };
+  if (state.trips.some(t => t.code === code && t.landedAt <= to && (t.endedAt ?? now) >= from)) return { problem: 'You already have a trip there on those dates.' };
+  const trip = { id, code, landedAt: from, endedAt: to };
+  state.trips = [...state.trips, trip].sort((a, b) => a.landedAt - b.landedAt); // the newest trip is expected last
+  return trip;
+}
+
 /** Same clock time as the landing, `days` days later. Clock changes don't move it. */
 function sameTime(landedAt, days) {
   const d = new Date(landedAt);
