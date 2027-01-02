@@ -44,8 +44,9 @@ export function windowAt(trip, now) {
   return { day: n + 1, opens, closes, open: now >= opens && now < closes, next: sameTime(trip.landedAt, n + 1) };
 }
 
+/** The timed photo for a day. Extra ones added from the library never count. */
 export function photoOnDay(trip, photos, day) {
-  return photos.find(p => p.tripId === trip.id && windowAt(trip, p.at).day === day) || null;
+  return photos.find(p => p.tripId === trip.id && !p.extra && windowAt(trip, p.at).day === day) || null;
 }
 
 export function timeLeft(ms) {
@@ -72,10 +73,10 @@ export function yearsOf(photos, covers = {}) {
   });
 }
 
-/** Trips that have photos, newest first. `again` marks one of several trips to the same country in the same year. */
-export function tripsOf(trips, photos) {
+/** Trips that have photos, newest first, or every trip if `all` is true. `again` marks one of several trips to the same country in the same year. */
+export function tripsOf(trips, photos, all = false) {
   const list = trips.map(trip => ({ trip, code: trip.code, year: new Date(trip.landedAt).getFullYear(), photos: photos.filter(p => p.tripId === trip.id).sort((a, b) => a.at - b.at) }))
-    .filter(t => t.photos.length).sort((a, b) => b.trip.landedAt - a.trip.landedAt);
+    .filter(t => all || t.photos.length).sort((a, b) => b.trip.landedAt - a.trip.landedAt);
   for (const t of list) t.again = list.some(o => o !== t && o.code === t.code && o.year === t.year);
   return list;
 }

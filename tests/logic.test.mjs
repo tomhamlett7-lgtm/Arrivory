@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as L from '../logic.js';
 import * as B from '../backup.js';
+import { takenAt, placeIn } from '../uploads.js';
 import { pagesOf, makePdf } from '../book.js';
 
 const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime();
@@ -246,4 +247,54 @@ test('the PDF points at every object correctly', async () => {
   assert.equal(pdf.slice(table, table + 4), 'xref');
   [...pdf.slice(table).matchAll(/(\d{10}) 00000 n/g)].forEach(([, at], i) => assert.ok(pdf.slice(+at).startsWith(`${i + 1} 0 obj`)));
   assert.match(pdf, /\/Count 2/);
+});
+
+/** The start of a photo file, with a date and maybe a time zone hidden in it the way a camera does. */
+function photoFile(date, zone, little) {
+  const v = new DataView(new ArrayBuffer(400)), put = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0))), T = 26;
+  put(0, '\xff\xd8\xff\xe1'); put(20, 'Exif\0\0'); put(T, little ? 'II' : 'MM');
+  const n16 = (at, n) => v.setUint16(T + at, n, little), n32 = (at, n) => v.setUint32(T + at, n, little);
+  const entry = (at, tag, type, size, value) => { n16(at, tag); n16(at + 2, type); n32(at + 4, size); n32(at + 8, value); };
+  n16(2, 42); n32(4, 8); n16(8, 1); entry(10, 0x8769, 4, 1, 40);
+  n16(40, zone ? 2 : 1); entry(42, 0x9003, 2, 20, 100); put(T + 100, date);
+  if (zone) { entry(54, 0x9011, 2, 7, 140); put(T + 140, zone); }
+  return v.buffer;
+}
+
+test('finds when a photo was taken', () => {
+  for (const little of [true, false]) {
+    assert.equal(takenAt(photoFile('2027:03:02 18:30:05', '+09:00', little)), Date.UTC(2027, 2, 2, 9, 30, 5));
+    assert.equal(takenAt(photoFile('2027:03:02 18:30:05', '', little)), new Date(2027, 2, 2, 18, 30, 5).getTime());
+  }
+  assert.equal(takenAt(photoFile('0000:00:00 00:00:00', '', true)), null);
+  assert.equal(takenAt(photoFile('2027:03:02 18:30:05', '', true).slice(0, 90)), null);
+  assert.equal(takenAt(new ArrayBuffer(5)), null);
+});
+
+test('added photos go on the right day, or at the end if their date is no help', () => {
+  const H = 36e5, trip = { landedAt: 1000 * H, endedAt: 1100 * H }, now = 2000 * H;
+  assert.deepEqual(placeIn(trip, 1030 * H, now, now), { at: 1030 * H });
+  assert.deepEqual(placeIn(trip, 990 * H, now, now), { at: 990 * H }); // taken on the way there
+  assert.deepEqual(placeIn(trip, 500 * H, 1030 * H, now), { at: 1100 * H, undated: true });
+  assert.deepEqual(placeIn(trip, null, 1030 * H, now), { at: 1030 * H });
+  assert.deepEqual(placeIn(trip, null, now, now), { at: 1100 * H, undated: true });
+  assert.deepEqual(placeIn({ landedAt: 1000 * H, endedAt: null }, null, now, now), { at: now, undated: true });
+});
+
+test('an added photo never counts as the timed daily one', () => {
+  const t = { id: 't', landedAt: 1000 }, extra = { id: 'e', tripId: 't', at: 2000, extra: true }, daily = { id: 'd', tripId: 't', at: 3000 };
+  assert.equal(L.photoOnDay(t, [extra], 1), null);
+  assert.equal(L.photoOnDay(t, [extra, daily], 1), daily);
+});
+
+test('added photos and your picks survive a backup', async () => {
+  const from = real();
+  from.state.leftOut = ['e1'];
+  from.photos.push({ id: 'e1', tripId: 't1', code: 'ES', at: 1600, caption: 'x', photo: new Blob([bytes(5, 6)]), selfie: null, extra: true, wide: true, source: '9-a', thumb: bytes(7) });
+  const { state, photos } = B.mergeBackup(L.newState('GB'), [], await B.readBackup(packed(from))), e = photos[1];
+  assert.deepEqual([e.extra, e.wide, e.undated, e.source, e.thumb], [true, true, false, '9-a', undefined]);
+  assert.deepEqual([...new Uint8Array(await e.photo.arrayBuffer())], [5, 6]);
+  assert.deepEqual(state.leftOut, ['e1']);
+  // Picked again since the backup: restoring doesn't undo that.
+  assert.deepEqual(B.mergeBackup({ ...from.state, leftOut: [] }, from.photos, await B.readBackup(packed(from))).state.leftOut, []);
 });

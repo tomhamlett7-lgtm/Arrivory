@@ -15,8 +15,11 @@ function page(w, h, scale) {
   return { canvas, x };
 }
 
+// Pictures arrive as images or as canvases, which name their size differently.
+const sizeOf = img => [img.naturalWidth ?? img.width, img.naturalHeight ?? img.height];
+
 function cover(x, img, px, py, w, h, radius = 0) {
-  const s = Math.max(w / img.naturalWidth, h / img.naturalHeight), iw = img.naturalWidth * s, ih = img.naturalHeight * s;
+  const [nw, nh] = sizeOf(img), s = Math.max(w / nw, h / nh), iw = nw * s, ih = nh * s;
   x.save(); x.beginPath(); x.roundRect(px, py, w, h, radius); x.clip();
   x.drawImage(img, px + (w - iw) / 2, py + (h - ih) / 2, iw, ih); x.restore();
 }
@@ -50,7 +53,10 @@ function tiles(x, items, px, py, w, h, gap, radius) {
 
 function photoPage(c, big, small, scale) {
   const { canvas, x } = page(1080, 1350, scale);
-  cover(x, c.img, 0, 0, 1080, 1350); shade(x, 1080, 1350, 850);
+  const [w, h] = sizeOf(c.img);
+  // A wide photo is shown whole instead of losing its sides.
+  if (w > h * 1.05) x.drawImage(c.img, 0, Math.max(0, 560 - 540 * h / w), 1080, 1080 * h / w);
+  else { cover(x, c.img, 0, 0, 1080, 1350); shade(x, 1080, 1350, 850); }
   if (c.selfie) {
     x.fillStyle = '#000'; x.beginPath(); x.roundRect(48, 48, 312, 412, 42); x.fill();
     cover(x, c.selfie, 54, 54, 300, 400, 36);

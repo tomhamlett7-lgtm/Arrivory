@@ -1,14 +1,15 @@
 import { WINDOW_HOURS, newState, activeTrip, arrive, windowAt, photoOnDay, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
-import { data, openStore, write, photoUrl, forgetUrls, loadImage, toBlob, toJpeg, shrink } from './store.js';
+import { data, openStore, write, photoUrl, forgetUrls, loadImage, loadPhoto, fullPicture, putExtra, removePhoto, toBlob, toJpeg, shrink, shrinkTo, scaled } from './store.js';
 import { FORMATS, drawScore as paintScore } from './pictures.js';
 import { drawMap, countryView, aroundView } from './map.js';
 import { account, accountsOn, sendCode, signIn, setOffers, finishAccount, signOut, deleteAccount, OFFERS } from './account.js';
 import { pagesOf, drawPage, makePdf } from './book.js';
+import { takenAt, placeIn } from './uploads.js';
 import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2026-12-28.6';
+const VERSION = '2027-01-02.1';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -138,8 +139,9 @@ function renderToday() {
   const manual = '<li><button class="row" data-do="where"><span>Set my country by hand<small>For when location is off or wrong</small></span><span class="chev"></span></button></li></ul>';
   if (!trip) {
     const setUp = s.ready || s.locationOn || s.trips.length || s.visited.length;
-    const back = allTrips().find(t => t.trip.endedAt && now - t.trip.endedAt < 30 * 864e5);
-    const ready = back ? `<ul class="list"><li><button class="row" data-do="trip-recap" data-trip="${esc(back.trip.id)}"><span>Your ${esc(tripTitle(back))} recap is ready<small>Turn it into a post</small></span><span class="chev"></span></button></li></ul>` : '';
+    const back = allTrips(true).find(t => t.trip.endedAt && now - t.trip.endedAt < 30 * 864e5);
+    const ready = back ? `<ul class="list">${back.photos.length ? `<li><button class="row" data-do="trip-recap" data-trip="${esc(back.trip.id)}"><span>Your ${esc(tripTitle(back))} recap is ready<small>Turn it into a post</small></span><span class="chev"></span></button></li>` : ''}
+      <li><button class="row" data-do="album" data-trip="${esc(back.trip.id)}"><span>Add photos from ${esc(tripTitle(back))}<small>Then pick your best ones</small></span><span class="chev"></span></button></li></ul>` : '';
     $('today').innerHTML = `${top}${tip}${ready}<div class="card welcome">${view}<div><h2>${setUp ? 'Ready for your next trip' : 'Welcome to Arrivory'}</h2>
       <p class="dim">Your trip starts when you land in a new country and open Arrivory. You'll have ${WINDOW_HOURS} hours to take a photo, and the window opens again at the same time each day you're there.</p></div></div>
       ${setUp ? '' : `<h3>Set up</h3><ul class="list"><li><label class="row" for="setup-home">Home country<select id="setup-home">${countryOptions(s.home)}</select></label></li></ul>`}
@@ -170,6 +172,7 @@ function renderToday() {
     ${w.day > 1 ? `<div class="card"><h2>This trip</h2><div class="days" id="days">${days}</div></div>` : ''}
     <ul class="list"><li><button class="row" data-do="landing"><span>Landed</span><span class="end chev">${shortDate(trip.landedAt)}, ${clock(trip.landedAt)}</span></button></li>
     ${regions[trip.code] ? `<li><button class="row" data-do="regions"><span>Regions explored</span><span class="end chev">${progress(trip.code).have} of ${progress(trip.code).total}</span></button></li>` : ''}
+    <li><button class="row" data-do="album" data-trip="${esc(trip.id)}"><span>Trip photos<small>Add more from your library and pick the best</small></span><span class="chev"></span></button></li>
     ${mine ? `<li><button class="row" data-do="trip-recap" data-trip="${esc(trip.id)}"><span>Make a post from this trip</span><span class="chev"></span></button></li>` : ''}
     ${mine ? '' : '<li><button class="row red" data-do="passing">Just passing through</button></li>'}</ul>
     ${place.replace('</ul>', manual)}${tip}`;
@@ -177,7 +180,7 @@ function renderToday() {
 }
 
 // Trips need an account. The map and the score don't.
-const NEEDS_ACCOUNT = ['check', 'where', 'camera'];
+const NEEDS_ACCOUNT = ['check', 'where', 'camera', 'album'];
 $('today').addEventListener('click', async e => {
   const b = e.target.closest('button'), trip = activeTrip(data.state), picker = e.target.closest('label[for^=file-]');
   if ((picker || NEEDS_ACCOUNT.includes(b?.dataset.do)) && accountsOn() && !account()) {
@@ -196,6 +199,7 @@ $('today').addEventListener('click', async e => {
   if (act === 'hide-tip') { data.state.tipHidden = true; await save(); render(); }
   if (act === 'camera') openCamera();
   if (act === 'trip-recap') openTripRecap(b.dataset.trip);
+  if (act === 'album') openAlbum(b.dataset.trip);
   if (act === 'landing') openLanding(trip);
   if (act === 'regions') openStamp(trip.code);
   if (act === 'passing') { data.state.trips = data.state.trips.filter(t => t !== trip); await save(); render(); }
@@ -402,29 +406,43 @@ $('save').addEventListener('click', async () => {
 
 // Diary
 
-const tile = (p, extra = '', on = false) => `<button class="tile${on ? ' on' : ''}" data-open="${esc(p.id)}" aria-label="${esc(countryName(p.code))}, ${longDate(p.at)}${on ? ', chosen' : ''}"><img src="${photoUrl(p)}" alt="">${extra}</button>`;
+const dateOf = (p, as = longDate) => p.undated ? 'Added by you' : as(p.at);
+/** Marks the timed daily photos, once there are others to tell them apart from. */
+const timed = p => p.extra || !data.photos.some(x => x.extra) ? '' : '<i class="timed"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></svg></i>';
+const tile = (p, extra = '', on = false) => `<button class="tile${on ? ' on' : ''}" data-open="${esc(p.id)}" aria-label="${esc(countryName(p.code))}, ${dateOf(p)}${p.extra ? '' : ', daily photo'}${on ? ', chosen' : ''}"><img src="${photoUrl(p)}" alt="" loading="lazy" decoding="async">${timed(p)}${extra}</button>`;
 
 function renderDiary() {
   const years = yearsOf(data.photos, data.state.covers);
   $('diary').innerHTML = `<div class="top"><h1>Diary</h1></div>${years.length ? '' : `<div class="card"><h2>No photos yet</h2><p class="dim">Each day's photo lands here, grouped by country.</p></div>`}
+    ${data.state.trips.length ? '<button class="big soft" data-album>Add trip photos</button>' : ''}
     ${years.map(y => `<h2>${y.year}</h2>${[...y.countries].reverse().map(c => `<div class="head"><h3>${flag(c.code)} ${esc(countryName(c.code))}</h3><span class="dim">${plural(c.photos.length, 'photo')}</span></div>
-      <div class="grid">${c.photos.map(p => tile(p, `<span>${shortDate(p.at)}</span>`)).join('')}</div>`).join('')}`).join('')}`;
+      <div class="grid">${c.photos.map(p => tile(p, `<span>${dateOf(p, shortDate)}</span>`)).join('')}</div>`).join('')}`).join('')}
+    ${data.photos.some(p => p.extra) ? '<p class="note">The clock marks your timed daily photos.</p>' : ''}`;
 }
 $('diary').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (b?.dataset.open) openDetail(data.photos.find(p => p.id === b.dataset.open));
+  if (b && 'album' in b.dataset) openAlbum();
 });
+
+const fullUrl = async p => URL.createObjectURL(new Blob([await fullPicture(p)], { type: 'image/jpeg' }));
 
 function openDetail(p) {
   const trip = data.state.trips.find(t => t.id === p.tripId);
   $('detail').innerHTML = `<header><span></span><h2>${esc(countryName(p.code))}</h2><button data-close class="strong">Done</button></header>
-    <div class="photo"><img src="${photoUrl(p)}" alt="${esc(p.caption || countryName(p.code))}">${p.selfie ? `<img class="selfie" src="${photoUrl(p, 'selfie')}" alt="Your selfie">` : ''}</div>
-    <ul class="list">${p.caption ? `<li><div class="row" id="detail-caption">${esc(p.caption)}</div></li>` : ''}<li><div class="row"><span>${longDate(p.at)}</span><span class="end">${trip ? `Day ${windowAt(trip, p.at).day}, ` : ''}${clock(p.at)}</span></div></li></ul>
+    <div class="photo${p.wide ? ' wide' : ''}"><img src="${photoUrl(p)}" alt="${esc(p.caption || countryName(p.code))}">${p.selfie ? `<img class="selfie" src="${photoUrl(p, 'selfie')}" alt="Your selfie">` : ''}</div>
+    <ul class="list">${p.extra ? `<li><input id="detail-words" maxlength="120" autocomplete="off" placeholder="Add a caption" aria-label="Caption" value="${esc(p.caption)}"></li>` : p.caption ? `<li><div class="row" id="detail-caption">${esc(p.caption)}</div></li>` : ''}
+      <li><div class="row"><span>${p.undated ? 'No date' : longDate(p.at)}</span><span class="end">${p.undated ? '' : `${trip ? `Day ${windowAt(trip, p.at).day}, ` : ''}${clock(p.at)}`}</span></div></li><li><div class="row dim">${p.extra ? 'Added from your library' : 'Timed daily photo'}</div></li></ul>
     <ul class="list"><li><button class="row red" id="delete">Delete photo</button></li></ul>`;
+  if (p.extra) {
+    const img = $('detail').querySelector('img');
+    fullUrl(p).then(src => { img.onload = () => URL.revokeObjectURL(src); img.src = src; }).catch(() => { /* the small copy stays */ });
+    $('detail-words').onchange = async e => { p.caption = e.target.value.trim(); await save(store => store.put(p)); };
+  }
   $('delete').onclick = async e => {
     if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to delete it for good'; return; }
     try {
-      await write(store => store.delete(p.id));
+      await removePhoto(p);
       data.photos = data.photos.filter(x => x.id !== p.id);
       forgetUrls(p);
       $('detail').close(); render();
@@ -433,14 +451,90 @@ function openDetail(p) {
   $('detail').showModal();
 }
 
+// Extra photos, and picking your best. A photo is one of your best unless it's in `leftOut`, and added ones start in there.
+
+const THUMB = 480, isFull = e => e?.name === 'QuotaExceededError';
+let albumTrip = null, adding = false;
+
+function openAlbum(id = null) {
+  const trips = allTrips(true);
+  albumTrip = trips.find(t => t.trip.id === id)?.trip.id ?? trips[0]?.trip.id;
+  if (!albumTrip) return;
+  drawAlbum();
+  if (!adding) albumStatus('');
+  $('album').showModal(); $('album').scrollTop = 0;
+}
+const albumStatus = text => { if ($('album-status')) $('album-status').textContent = text; };
+
+function drawAlbum() {
+  const trips = allTrips(true), t = trips.find(x => x.trip.id === albumTrip), out = new Set(data.state.leftOut), said = $('album-status')?.textContent ?? '';
+  if (!t) return;
+  const best = t.photos.filter(p => !out.has(p.id)).length, cell = p => `<button class="tile${out.has(p.id) ? '' : ' on'}" data-best="${esc(p.id)}" aria-pressed="${!out.has(p.id)}" aria-label="${dateOf(p)}${p.caption ? `, ${esc(p.caption)}` : ''}"><img src="${photoUrl(p)}" alt="" loading="lazy" decoding="async"><span>${p.undated ? '' : shortDate(p.at)}</span></button>`;
+  const group = (name, about, list) => list.length ? `<div class="head"><h3>${name}</h3><span class="dim">${about}</span></div><div class="grid">${list.map(cell).join('')}</div>` : '';
+  $('album-body').innerHTML = `<ul class="list"><li><label class="row" for="album-trip">Trip<select id="album-trip" class="tint">${trips.map(x => `<option value="${esc(x.trip.id)}" ${x === t ? 'selected' : ''}>${esc(tripTitle(x))}</option>`).join('')}</select></label></li></ul>
+    <label for="file-extra" class="big${adding ? ' busy' : ''}" tabindex="0" role="button">Add photos from your library</label>
+    <p id="album-status" class="dim" role="status">${esc(said)}</p>
+    ${t.photos.length ? `<div><h2 id="album-count">${best} of ${t.photos.length} picked</h2><p class="dim">Tap your best ones. They go in your recap and travel book.</p></div>` : '<p class="dim">Photos you add stay on this phone, like the rest. Your timed daily photo carries on as normal.</p>'}
+    ${group('Daily photos', 'Timed', t.photos.filter(p => !p.extra))}${group('Added by you', 'From your library', t.photos.filter(p => p.extra))}
+    ${t.photos.length ? '<p class="note">To see one full size, caption it or delete it, open it in your Diary.</p>' : ''}`;
+}
+
+$('album-body').addEventListener('change', e => { if (e.target.id === 'album-trip') { albumTrip = e.target.value; if (!adding) albumStatus(''); drawAlbum(); } });
+$('album-body').addEventListener('click', async e => {
+  const b = e.target.closest('[data-best]');
+  if (!b) return;
+  const id = b.dataset.best, s = data.state, out = s.leftOut ?? [], on = out.includes(id);
+  s.leftOut = on ? out.filter(x => x !== id) : [...out, id];
+  // Only what changed is redrawn, so the page doesn't jump.
+  b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  const mine = data.photos.filter(p => p.tripId === albumTrip);
+  $('album-count').textContent = `${mine.filter(p => !s.leftOut.includes(p.id)).length} of ${mine.length} picked`;
+  await save();
+  if (problem) albumStatus(problem);
+});
+$('album').addEventListener('close', render);
+
+$('file-extra').addEventListener('change', async e => {
+  const files = [...e.target.files], trip = data.state.trips.find(t => t.id === albumTrip);
+  e.target.value = '';
+  if (!files.length || !trip || adding) return;
+  adding = true;
+  navigator.storage?.persist?.().catch(() => {});
+  let added = 0, again = 0, unread = 0, undated = 0, full = false;
+  for (const [i, file] of files.entries()) {
+    if (!data.state.trips.includes(trip)) break; // everything was deleted meanwhile
+    albumStatus(`Adding ${i + 1} of ${files.length}…`);
+    try {
+      const taken = takenAt(await file.slice(0, 524288).arrayBuffer()), source = `${file.size}-${taken ?? file.name}`;
+      if (data.photos.some(p => p.tripId === trip.id && p.source === source)) { again++; continue; }
+      const { pictures: [photo, thumb], wide } = await shrinkTo(file, [2400, THUMB]);
+      const p = { id: newId(), tripId: trip.id, code: trip.code, ...placeIn(trip, taken, file.lastModified, Date.now()), caption: '', selfie: null, extra: true, wide, source, thumb };
+      const before = data.state.leftOut;
+      data.state.leftOut = [...(before ?? []), p.id];
+      try { await putExtra(p, photo); } catch (err) { data.state.leftOut = before; throw err; }
+      data.photos.push(p);
+      added++; if (p.undated) undated++;
+      if ($('album').open && albumTrip === trip.id && added % 6 === 0) drawAlbum();
+    } catch (err) { if (isFull(err)) { full = true; break; } unread++; }
+  }
+  adding = false;
+  drawAlbum();
+  albumStatus([(added || !again) && `${plural(added, 'photo')} added.`, undated && `${undated} had no date from this trip, so ${undated === 1 ? "it's" : "they're"} at the end.`, again && `${again} ${again === 1 ? 'was' : 'were'} already here.`,
+    unread && `${unread} couldn't be opened.`, full && 'Your phone is low on space, so the rest were left out.'].filter(Boolean).join(' '));
+  if (!$('album').open) render();
+});
+
 // Recap
 
 let recapView = 'years', recapYear = null, recapTrip = null, selfies = true, format = null, made = null, making = 0, showing = null;
 
-const allTrips = () => tripsOf(data.state.trips, data.photos);
+const allTrips = (empty = false) => tripsOf(data.state.trips, data.photos, empty);
 const tripTitle = t => t.again ? `${countryName(t.code)}, ${show(t.trip.landedAt, { month: 'short', year: 'numeric' })}` : `${countryName(t.code)} ${t.year}`;
+const dayLabel = p => p.undated ? 'Added' : `Day ${tripDay(p)}`;
 const tripDay = p => windowAt(data.state.trips.find(t => t.id === p.tripId), p.at).day;
 const chosen = t => { const on = t.photos.filter(p => !data.state.leftOut?.includes(p.id)); return on.length ? on : t.photos.slice(0, 1); };
+/** Years made from the best photos of each trip. */
+const bestYears = () => yearsOf(allTrips().flatMap(chosen), data.state.covers);
 
 /** What the player and the formats need, for a year or for a trip. Pictures are loaded later. */
 function yearPost(y) {
@@ -449,15 +543,15 @@ function yearPost(y) {
     card: [`${flag(first.code)} ${countryName(first.code)}`, String(y.year)], items: y.countries.map(c => ({ label: `${flag(c.code)} ${countryName(c.code)}`, photo: c.cover })) };
 }
 function tripPost(t) {
-  const on = chosen(t), from = shortDate(on[0].at), to = shortDate(on.at(-1).at), title = tripTitle(t);
+  const on = chosen(t), dated = on.filter(p => !p.undated), from = shortDate(dated[0]?.at ?? t.trip.landedAt), to = shortDate(dated.at(-1)?.at ?? t.trip.endedAt ?? Date.now()), title = tripTitle(t);
   return { title, file: title.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-'), about: plural(on.length, 'photo'), count: from === to ? from : `${from} to ${to}`, photos: on, flags: flag(t.code),
-    card: [`${flag(t.code)} ${title}`, on[0].caption || longDate(on[0].at)], items: on.map(p => ({ label: `Day ${tripDay(p)}`, small: p.caption || longDate(p.at), photo: p, withSelfie: selfies && !!p.selfie })) };
+    card: [`${flag(t.code)} ${title}`, on[0].caption || (on[0].undated ? from : longDate(on[0].at))], items: on.map(p => ({ label: p.undated ? title : dayLabel(p), small: p.caption || (p.undated ? '' : longDate(p.at)), photo: p, withSelfie: selfies && !!p.selfie })) };
 }
 
 function openTripRecap(id) { recapView = 'trips'; recapTrip = id; format = null; go('recap'); scrollTo(0, 0); }
 
 function renderRecap() {
-  const years = yearsOf(data.photos, data.state.covers), trips = allTrips(), isTrip = recapView === 'trips';
+  const years = bestYears(), trips = allTrips(), isTrip = recapView === 'trips';
   const y = years.find(x => x.year === recapYear) || years[0], t = trips.find(x => x.trip.id === recapTrip) || trips[0];
   const picker = isTrip ? trips.length > 1 && `<select id="recap-trip" class="tint" aria-label="Trip">${trips.map(x => `<option value="${esc(x.trip.id)}" ${x === t ? 'selected' : ''}>${esc(tripTitle(x))}</option>`).join('')}</select>`
     : years.length > 1 && `<select id="recap-year" class="tint" aria-label="Year">${years.map(x => `<option ${x === y ? 'selected' : ''}>${x.year}</option>`).join('')}</select>`;
@@ -473,17 +567,18 @@ function renderRecap() {
   const n = showing.items.length, options = formatsFor(n), days = daysUntilOpen(y.year, Date.now());
   if (!options.includes(format)) format = options[0];
   const note = isTrip ? (t.trip.endedAt ? '' : "You're still on this trip. New photos are added as you take them.") : days ? 'A preview for now. New photos are added until 31 December.' : '';
-  const pick = (attribute, on, p, name, small) => `<button ${attribute} ${on === null ? '' : `aria-pressed="${on}"`}><span class="tile${on ? ' on' : ''}"><img src="${photoUrl(p)}" alt=""></span>${name}<br><span class="dim">${small}</span></button>`;
-  const strip = isTrip ? t.photos.map(p => pick(`data-pick="${esc(p.id)}"`, showing.photos.includes(p), p, `Day ${tripDay(p)}`, shortDate(p.at)))
+  const pick = (attribute, on, p, name, small) => `<button ${attribute} ${on === null ? '' : `aria-pressed="${on}"`}><span class="tile${on ? ' on' : ''}"><img src="${photoUrl(p)}" alt="" loading="lazy" decoding="async">${timed(p)}</span>${name}<br><span class="dim">${small}</span></button>`;
+  const strip = isTrip ? t.photos.map(p => pick(`data-pick="${esc(p.id)}"`, showing.photos.includes(p), p, dayLabel(p), p.undated ? 'No date' : shortDate(p.at)))
     : y.countries.map(c => pick(`data-cover="${esc(c.code)}"`, null, c.cover, esc(countryName(c.code)), c.photos.length > 1 ? `1 of ${c.photos.length}` : 'Only photo'));
   $('recap').innerHTML = `${top}
     <div class="card"><div><h2>${isTrip ? `${flag(t.code)} ` : ''}${esc(showing.title)}${isTrip ? '' : ' recap'}</h2><p>${isTrip ? `${showing.count}, ` : ''}${showing.about}</p>${note ? `<p class="dim">${note}</p>` : ''}</div><button class="big soft" data-play>Play your ${isTrip ? 'trip' : 'year'}</button></div>
-    <div class="card"><div><h2>Your photos</h2><p class="dim">${isTrip ? 'Tap to leave one out or put it back.' : 'One for each country. Tap to change it.'}</p></div><div class="strip">${strip.join('')}</div>
+    <div class="card"><div><h2>Your photos</h2><p class="dim">${isTrip ? 'Tap the best ones to use them here and in your book.' : 'One for each country. Tap to change it.'}</p></div><div class="strip">${strip.join('')}</div>
+      ${isTrip ? '<button class="big soft" data-album>Add or pick photos</button>' : ''}
       ${isTrip && showing.photos.some(p => p.selfie) ? `<button class="row" id="selfies" role="switch" aria-checked="${selfies}"><span>Show selfies<small>On the full-size photos</small></span><i class="toggle"></i></button>` : ''}</div>
     <div class="card"><div><h2>Pick a format</h2><p class="dim">These suit ${isTrip ? plural(n, 'photo') : countries(n)}.</p></div>
       <div class="formats">${options.map((f, i) => `<button data-format="${f}" aria-pressed="${f === format}"><span data-preview="${f}"></span><span>${FORMATS[f].name}<small>${i ? '' : 'Best fit'}</small></span></button>`).join('')}</div></div>
     <div class="card" id="result"></div>
-    <div class="card"><div class="book-row"><div class="book-cover" id="book-cover"></div><div><h2>${isTrip ? 'Trip book' : `${y.year} travel book`}</h2><p class="dim">Every photo from this ${isTrip ? 'trip' : 'year'}, laid out to print. Good as a gift${isTrip ? ' for whoever came with you' : ''}.</p></div></div><button class="big soft" id="open-book">Look inside</button></div>`;
+    <div class="card"><div class="book-row"><div class="book-cover" id="book-cover"></div><div><h2>${isTrip ? 'Trip book' : `${y.year} travel book`}</h2><p class="dim">Your best photos from this ${isTrip ? 'trip' : 'year'}, laid out to print. Good as a gift${isTrip ? ' for whoever came with you' : ''}.</p></div></div><button class="big soft" id="open-book">Look inside</button></div>`;
   paintCover();
   makePictures(showing, options);
 }
@@ -492,8 +587,12 @@ async function makePictures(post, options) {
   const turn = ++making;
   showResult(null);
   try {
-    const items = await Promise.all(post.items.map(async i => ({ ...i, img: await loadImage(photoUrl(i.photo)), selfie: i.withSelfie ? await loadImage(photoUrl(i.photo, 'selfie')) : null })));
-    if (turn !== making) return;
+    const items = [];
+    // One at a time and only as big as they'll be drawn, so a long trip doesn't run the phone out of memory.
+    for (const i of post.items) {
+      items.push({ ...i, img: scaled(await loadPhoto(i.photo), items.length < 19 ? 1800 : 500), selfie: i.withSelfie ? await loadPhoto(i.photo, 'selfie') : null });
+      if (turn !== making) return;
+    }
     const d = { ...post, items };
     for (const f of options) {
       const canvas = FORMATS[f].draw(d, 0.3, true)[0];
@@ -541,7 +640,8 @@ $('recap').addEventListener('click', async e => {
   if (b.id === 'share') navigator.share({ files: made.files }).catch(() => {});
   if (b.id === 'open-book') openBook();
   if (b.id === 'selfies') { selfies = !selfies; redrawRecap('#selfies'); }
-  if (b.dataset.cover) openCover(yearsOf(data.photos, data.state.covers).find(x => x.year === recapYear).countries.find(c => c.code === b.dataset.cover));
+  if ('album' in b.dataset) openAlbum(recapTrip);
+  if (b.dataset.cover) openCover(bestYears().find(x => x.year === recapYear).countries.find(c => c.code === b.dataset.cover));
   if (b.dataset.pick) {
     const id = b.dataset.pick, s = data.state, out = s.leftOut ?? [];
     if (!out.includes(id) && showing.photos.length === 1) return; // a post needs one photo
@@ -558,7 +658,8 @@ $('recap').addEventListener('click', async e => {
 
 function openCover(c) {
   $('cover-title').textContent = countryName(c.code);
-  $('cover-grid').innerHTML = c.photos.map(p => tile(p, `<span>${shortDate(p.at)}</span>`, p === c.cover)).join('');
+  $('cover-grid').innerHTML = c.photos.map(p => tile(p, `<span>${dateOf(p, shortDate)}</span>`, p === c.cover)).join('');
+  $('cover-more').hidden = data.photos.filter(p => p.code === c.code && new Date(p.at).getFullYear() === recapYear).length === c.photos.length;
   if (!$('cover').open) $('cover').showModal();
 }
 $('cover-grid').addEventListener('click', async e => {
@@ -566,7 +667,7 @@ $('cover-grid').addEventListener('click', async e => {
   if (!p) return;
   data.state.covers[`${recapYear}-${p.code}`] = p.id;
   await save();
-  openCover(yearsOf(data.photos, data.state.covers).find(x => x.year === recapYear).countries.find(c => c.code === p.code));
+  openCover(bestYears().find(x => x.year === recapYear).countries.find(c => c.code === p.code));
   renderRecap();
 });
 
@@ -577,9 +678,13 @@ function showSlide() {
   const last = playing.photos.length + 1, p = playing.photos[slide - 1];
   const inner = slide === 0 ? `<div class="slide intro"><strong${playing.title.length > 4 ? ' class="long"' : ''}>${esc(playing.title)}</strong><p>${playing.about}</p><span>${playing.flags}</span></div>`
     : slide === last ? `<div class="slide intro"><h1>That was ${esc(playing.title)}</h1><p>Now turn it into a post.</p><br><button class="big" data-close>Pick a format</button><button class="plain" id="again">Watch again</button></div>`
-    : `<div class="slide"><img src="${photoUrl(p)}" alt=""><div class="words">${p.selfie ? `<img class="selfie" src="${photoUrl(p, 'selfie')}" alt="Your selfie">` : ''}<b>${flag(p.code)} ${esc(countryName(p.code))}</b><span>${longDate(p.at)}</span>${p.caption ? `<span>${esc(p.caption)}</span>` : ''}</div></div>`;
+    : `<div class="slide"><img src="${photoUrl(p)}" alt=""${p.wide ? ' class="wide"' : ''}><div class="words">${p.selfie ? `<img class="selfie" src="${photoUrl(p, 'selfie')}" alt="Your selfie">` : ''}<b>${flag(p.code)} ${esc(countryName(p.code))}</b>${p.undated ? '' : `<span>${longDate(p.at)}</span>`}${p.caption ? `<span>${esc(p.caption)}</span>` : ''}</div></div>`;
   $('play').innerHTML = `<div class="stage"><div class="bars">${Array.from({ length: last + 1 }, (_, i) => `<i class="${i < slide || slide === last ? 'done' : i === slide ? 'on' : ''}"></i>`).join('')}</div>${inner}
     ${slide < last ? '<button class="tap" aria-label="Previous"></button><button class="tap next" aria-label="Next"></button>' : '<button class="tap edge" aria-label="Previous"></button>'}<button class="gear" data-close aria-label="Close">${cross}</button></div>`;
+  if (p?.extra) {
+    const img = $('play').querySelector('.slide>img');
+    fullUrl(p).then(src => { img.onload = () => URL.revokeObjectURL(src); img.src = src; }).catch(() => { /* the small copy stays */ });
+  }
   if (slide < last) timer = setTimeout(() => turnSlide(1), 4000);
 }
 function turnSlide(by) {
@@ -757,7 +862,7 @@ function openStamp(code) {
     ${regionCard(code)}
     <ul class="list"><li><div class="row"><span>${code === data.state.home ? 'Home country' : first[code] ? 'First landed' : 'Added by you'}</span><span class="end">${first[code] ? longDate(first[code]) : ''}</span></div></li>
       ${trips.length ? `<li><div class="row"><span>Trips</span><span class="end">${trips.length}</span></div></li>` : ''}</ul>
-    ${mine.length ? `<div class="grid">${mine.map(p => `<div class="tile"><img src="${photoUrl(p)}" alt="${esc(p.caption || longDate(p.at))}"><span>${shortDate(p.at)}</span></div>`).join('')}</div>` : ''}`;
+    ${mine.length ? `<div class="grid">${mine.map(p => `<div class="tile"><img src="${photoUrl(p)}" alt="${esc(p.caption || dateOf(p))}" loading="lazy" decoding="async">${timed(p)}<span>${dateOf(p, shortDate)}</span></div>`).join('')}</div>` : ''}`;
   $('stamp').showModal();
   $('stamp').scrollTop = 0;
   paintRegions();
@@ -893,22 +998,24 @@ $('score').addEventListener('click', async e => {
 // Travel books
 
 let book = null, bookTurn = 0, bookFile = null;
-const picture = memo => src => memo[src] ||= loadImage(src);
+/** Loads a picture from its address, or from a function that fetches it at full size. */
+const openPicture = src => typeof src === 'function' ? src() : loadImage(src);
+const remember = (memo = new Map()) => src => { if (!memo.has(src)) memo.set(src, openPicture(src)); return memo.get(src); };
 
 /** Everything a book needs, from the trip or year open in Recap. */
 async function planBook() {
-  const isTrip = recapView === 'trips', t = allTrips().find(x => x.trip.id === recapTrip), y = yearsOf(data.photos, data.state.covers).find(x => x.year === recapYear);
+  const isTrip = recapView === 'trips', t = allTrips().find(x => x.trip.id === recapTrip), y = bestYears().find(x => x.year === recapYear);
   await loadRegions();
   const codes = isTrip ? [t.code] : y.countries.map(c => c.code), first = firstLandings();
   await loadArt(codes);
   const key = isTrip ? t.trip.id : String(y.year), post = isTrip ? tripPost(t) : yearPost(y);
   const picStamp = code => stampPicture(code, countryName(code), stampNote(code, first), art[code], finished(code));
-  const page = p => ({ photo: photoUrl(p), selfie: p.selfie ? photoUrl(p, 'selfie') : null, heading: `Day ${tripDay(p)}`, date: longDate(p.at), caption: p.caption });
+  const page = p => ({ photo: () => loadPhoto(p), selfie: p.selfie ? photoUrl(p, 'selfie') : null, heading: p.undated ? countryName(p.code) : `Day ${tripDay(p)}`, date: p.undated ? '' : longDate(p.at), caption: p.caption });
   const shapes = isTrip ? await regionShapes(t.code).catch(() => null) : await borders().catch(() => null);
   const mine = isTrip ? new Set(explored(t.code)) : new Set(codes), colours = { land: '#d9dce3', tint: '#1f4fbf', card: '#fff' };
-  const days = isTrip ? Math.max(...post.photos.map(tripDay)) : post.photos.length;
+  const days = isTrip ? Math.max(1, ...post.photos.filter(p => !p.undated).map(tripDay)) : post.photos.length;
   return { key, isTrip, title: post.title, subtitle: isTrip ? post.count : post.about, message: data.state.bookMessages?.[key] ?? '',
-    cover: photoUrl(isTrip ? post.photos[0] : y.countries[0].cover), stamps: codes.slice(0, 9).map(picStamp), outline: isTrip ? art[t.code] : '',
+    cover: () => loadPhoto(isTrip ? post.photos[0] : y.countries[0].cover), stamps: codes.slice(0, 9).map(picStamp), outline: isTrip ? art[t.code] : '',
     mapTitle: isTrip ? countryName(t.code) : `Places in ${y.year}`,
     drawMap: (width, max) => {
       if (!shapes) return null;
@@ -924,7 +1031,7 @@ async function planBook() {
 async function paintCover() {
   const turn = making;
   try {
-    const b = await planBook(), canvas = await drawPage(b, { kind: 'front' }, loadImage, .17);
+    const b = await planBook(), canvas = await drawPage(b, { kind: 'front' }, openPicture, .17);
     if (turn === making || $('book-cover')?.childElementCount === 0) $('book-cover')?.replaceChildren(canvas);
   } catch { /* the card still works without its picture */ }
 }
@@ -941,13 +1048,13 @@ async function openBook() {
   if (turn !== bookTurn) return;
   $('book-message').value = book.message;
   const pages = pagesOf(book), notes = pages.filter(p => p.kind === 'notes').length, photos = pages.filter(p => p.kind === 'photo').length;
-  $('book-about').textContent = `A5 softcover, ${pages.length - 2} pages inside.${photos < 8 ? ` Books look best with 8 or more photos. This has ${photos}, so ${notes} pages are left for notes.` : ''}`;
+  $('book-about').textContent = `A5 softcover, ${pages.length - 2} pages inside.${photos < 8 ? ` Books look best with 8 or more photos. This has ${photos}, so ${notes} pages are left for notes.` : pages.length > 302 ? ' Most printers stop at 300, so leave some photos out.' : ''}`;
   bookWatch?.disconnect();
   // Pages are drawn as they come into view, so a long book opens as fast as a short one.
   bookWatch = new IntersectionObserver(list => list.forEach(async i => {
     if (!i.isIntersecting || i.target.dataset.drawn) return;
     i.target.dataset.drawn = 1;
-    try { const canvas = await drawPage(book, pages[i.target.dataset.page], loadImage, .3); i.target.replaceChildren(canvas); } catch { delete i.target.dataset.drawn; }
+    try { const canvas = await drawPage(book, pages[i.target.dataset.page], openPicture, .3); i.target.replaceChildren(canvas); } catch { delete i.target.dataset.drawn; }
   }), { root: $('book-pages'), rootMargin: '0px 400px' });
   $('book-pages').innerHTML = pages.map((p, i) => `<div data-page="${i}" role="img" aria-label="${i === 0 ? 'Front cover' : i === pages.length - 1 ? 'Back cover' : `Page ${i}`}"></div>`).join('');
   for (const el of $('book-pages').children) bookWatch.observe(el);
@@ -960,7 +1067,7 @@ $('book-message').addEventListener('change', async e => {
   (data.state.bookMessages ??= {})[book.key] = book.message;
   bookFile = null; $('book-make').textContent = 'Make the print file'; $('book-status').textContent = '';
   const el = $('book-pages').children[1];
-  if (el) el.replaceChildren(await drawPage(book, { kind: 'title' }, loadImage, .3));
+  if (el) el.replaceChildren(await drawPage(book, { kind: 'title' }, openPicture, .3));
   await save();
 });
 
@@ -972,12 +1079,12 @@ $('book-make').onclick = async () => {
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     return;
   }
-  const turn = bookTurn, b = { ...book }, pages = pagesOf(b), done = [], load = picture({});
+  const turn = bookTurn, b = { ...book }, pages = pagesOf(b), done = [], load = remember();
   $('book-make').disabled = true;
   try {
     for (const p of pages) {
       $('book-status').textContent = `Making page ${done.length + 1} of ${pages.length}…`;
-      const canvas = await drawPage(b, p, p.kind === 'photo' || p.kind === 'words' ? loadImage : load);
+      const canvas = await drawPage(b, p, p.kind === 'photo' || p.kind === 'words' ? openPicture : load);
       done.push({ jpeg: await toJpeg(canvas), w: canvas.width, h: canvas.height });
       canvas.width = canvas.height = 0; // hands the memory back before the next page
       if (turn !== bookTurn) return;
@@ -1060,18 +1167,43 @@ if (location.hash === '#accounts' && !account()) openAccount(); // the testing l
 const setStatus = text => { $('data-status').textContent = text; if ($('move-status')) $('move-status').textContent = text; };
 const showBackupDate = () => { $('backup-when').textContent = data.state.backedUp ? `Last backed up ${longDate(data.state.backedUp)}` : 'Never backed up'; };
 
+let backupReady = null;
+const forgetBackup = () => { backupReady = null; $('backup-name').textContent = 'Back up my trips and photos'; };
+
+/** Extra photos are read one at a time, and handed to the browser as Blobs so it can keep them out of memory. */
+async function packEverything() {
+  const extras = data.photos.filter(p => p.extra).length, photos = [];
+  let n = 0;
+  for (const p of data.photos) {
+    if (p.extra) { setStatus(`Getting your photos ready, ${++n} of ${extras}…`); photos.push({ ...p, photo: new Blob([await fullPicture(p)]) }); } else photos.push(p);
+  }
+  return packBackup(data.state, photos);
+}
+
 $('backup').onclick = async () => {
-  const day = new Date().toLocaleDateString('en-CA');
-  const file = new File(packBackup(data.state, data.photos), `arrivory-backup-${day}.arrivory`, { type: 'application/octet-stream' });
+  const day = new Date().toLocaleDateString('en-CA'), share = isApple && navigator.canShare?.({ files: [new File(['1'], 'a.arrivory', { type: 'application/octet-stream' })] });
+  let parts = backupReady;
+  if (!parts && data.photos.some(p => p.extra)) {
+    if ($('backup').disabled) return;
+    $('backup').disabled = true;
+    try { parts = await packEverything(); } catch { return setStatus("The backup couldn't be made. Try again."); } finally { $('backup').disabled = false; }
+    if (share) { // Safari only opens the share menu straight after a tap, so it takes a second one.
+      backupReady = parts;
+      $('backup-name').textContent = 'Save or send the backup';
+      return setStatus(isOld ? 'Your backup is ready. Tap Back up again to save it.' : 'Your backup is ready. Tap Save or send the backup.');
+    }
+  }
+  const file = new File(parts ?? packBackup(data.state, data.photos), `arrivory-backup-${day}.arrivory`, { type: 'application/octet-stream' });
   try {
     // Nothing is awaited before this: Safari only opens the share menu straight after a tap.
-    if (isApple && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    if (share) await navigator.share({ files: [file] });
     else {
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     }
   } catch (e) { return setStatus(e.name === 'AbortError' ? 'Backup cancelled.' : "The backup couldn't be made. Try again."); }
+  forgetBackup();
   data.state.backedUp = Date.now();
   await save();
   showBackupDate();
@@ -1086,14 +1218,25 @@ $('file-backup').addEventListener('change', async e => {
   setStatus('Restoring…');
   const before = data.state;
   try {
-    const { state, photos } = mergeBackup(before, data.photos, await readBackup(file));
+    const { state, photos } = mergeBackup(before, data.photos, await readBackup(file)), daily = photos.filter(p => !p.extra), extras = photos.filter(p => p.extra);
     data.state = { ...state, ready: true };
-    await write(store => photos.forEach(p => store.put(p)));
-    data.photos.push(...photos);
+    await write(store => daily.forEach(p => store.put(p)));
+    data.photos.push(...daily);
+    let added = 0, full = false;
+    for (const { photo, selfie, ...p } of extras) {
+      setStatus(`Restoring photos, ${added + 1} of ${extras.length}…`);
+      try {
+        const { pictures: [thumb] } = await shrinkTo(photo, [THUMB]), whole = { ...p, thumb };
+        await putExtra(whole, await photo.arrayBuffer());
+        data.photos.push(whole);
+        added++;
+      } catch (e) { if (isFull(e)) { full = true; break; } }
+    }
     regionsReady = null; // checks the restored ticks against today's region names
     await loadRegions();
     $('home-country').value = data.state.home;
-    setStatus(`Restored. ${photos.length ? `${plural(photos.length, 'photo')} added.` : 'Every photo in it was already here.'}`);
+    setStatus(added < extras.length ? `${plural(daily.length + added, 'photo')} added, but ${extras.length - added} couldn't be${full ? ' because your phone is low on space. Free some up, then restore the same file again' : ' opened'}.`
+      : `Restored. ${photos.length ? `${plural(photos.length, 'photo')} added.` : 'Every photo in it was already here.'}`);
     render();
   } catch (err) { data.state = before; setStatus(err.message.startsWith("That isn't") ? err.message : "The backup couldn't be saved here. Your phone may be low on space."); }
 });
@@ -1111,7 +1254,7 @@ $('erase').onclick = async e => {
     $('settings').close(); go('today'); scrollTo(0, 0);
   } catch { data.state = before; setStatus("That couldn't be deleted. Try again."); }
 };
-$('settings').addEventListener('close', () => { delete $('erase').dataset.sure; $('erase').textContent = 'Delete everything'; setStatus(''); });
+$('settings').addEventListener('close', () => { delete $('erase').dataset.sure; $('erase').textContent = 'Delete everything'; forgetBackup(); setStatus(''); });
 
 $('send-feedback').onclick = async () => {
   const words = $('feedback').value.trim(), status = $('feedback-status');
@@ -1148,11 +1291,11 @@ readChallenge();
 if (data.state.locationOn) checkCountry();
 setInterval(() => { if (!document.hidden && tab() === 'today' && activeTrip(data.state) && !document.querySelector('dialog[open]')) renderToday(); }, 30000);
 
-/** Reloads into a newer version if there is one. It never interrupts an open sheet, and tries each version only once. */
+/** Reloads into a newer version if there is one. It never interrupts an open sheet or photos being added, and tries each version only once. */
 async function update() {
   try {
     const { version } = await fetch('version.json', { cache: 'no-store' }).then(r => r.json());
-    if (!version || version === VERSION || document.querySelector('dialog[open]') || sessionStorage.getItem('tried') === version) return;
+    if (!version || version === VERSION || adding || document.querySelector('dialog[open]') || sessionStorage.getItem('tried') === version) return;
     sessionStorage.setItem('tried', version);
     location.reload();
   } catch { /* offline, so carry on with this one */ }

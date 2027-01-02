@@ -5,21 +5,23 @@ const MARK = 'ARRIVORY1';
 const COUNTRY = /^[A-Z]{2}$/, ID = /^[\w-]{1,80}$/;
 const BROKEN = "That isn't an Arrivory backup, or it's damaged.";
 
-/** The parts of a backup file, ready for `new Blob(parts)`. Practice trips are left out. */
+/** The parts of a backup file, ready for `new Blob(parts)`. Pictures can be ArrayBuffers or Blobs. Practice trips are left out. */
 export function packBackup(state, photos) {
   const trips = state.trips.filter(t => !t.demo), ids = new Set(trips.map(t => t.id));
   const real = photos.filter(p => ids.has(p.tripId)), pictures = [];
-  const list = real.map(({ photo, selfie, ...p }) => {
+  const size = x => x?.byteLength ?? x?.size ?? 0;
+  const list = real.map(({ photo, selfie, thumb, ...p }) => {
     pictures.push(photo);
     if (selfie) pictures.push(selfie);
-    return { ...p, sizes: [photo.byteLength, selfie?.byteLength ?? 0] };
+    return { ...p, sizes: [size(photo), size(selfie)] };
   });
   const { home, covers, visited, regions, split, leftOut } = state;
   const head = new TextEncoder().encode(JSON.stringify({ home, covers, visited, regions, split, leftOut, trips, photos: list }));
   return [MARK, new Uint32Array([head.length]), head, ...pictures];
 }
 
-/** Reads a backup file. Everything in it is checked, because a file can come from anywhere. */
+/** Reads a backup file. Everything in it is checked, because a file can come from anywhere.
+ * Extra photos stay as unread slices of the file, because there can be hundreds. */
 export async function readBackup(file) {
   const start = MARK.length + 4;
   if (await file.slice(0, MARK.length).text() !== MARK) throw new Error(BROKEN);
@@ -36,7 +38,8 @@ export async function readBackup(file) {
       const [size, selfie] = p.sizes;
       if (!(size > 0) || !(selfie >= 0) || at + size + selfie > file.size) throw 0;
       photos.push({ id: good(ID, p.id), tripId: p.tripId, code: good(COUNTRY, p.code), at: time(p.at), caption: String(p.caption ?? '').slice(0, 120), sample: false,
-        photo: await file.slice(at, at + size).arrayBuffer(), selfie: selfie ? await file.slice(at + size, at + size + selfie).arrayBuffer() : null });
+        ...(p.extra === true && { extra: true, wide: p.wide === true, undated: p.undated === true, source: String(p.source ?? '').slice(0, 200) }),
+        photo: p.extra === true ? file.slice(at, at + size) : await file.slice(at, at + size).arrayBuffer(), selfie: selfie ? await file.slice(at + size, at + size + selfie).arrayBuffer() : null });
       at += size + selfie;
     }
     const regions = {}, split = {}, covers = {};
@@ -61,7 +64,7 @@ export function mergeBackup(state, photos, b) {
   const open = trips.findLast(t => !t.endedAt);
   return {
     state: { ...state, home: empty ? b.home : state.home, current: open ? open.code : state.current, regions, split, covers: { ...b.covers, ...state.covers },
-      leftOut: [...new Set([...(state.leftOut ?? []), ...b.leftOut])],
+      leftOut: [...new Set([...(state.leftOut ?? []), ...b.leftOut.filter(id => !photoIds.has(id))])],
       visited: [...new Set([...state.visited, ...b.visited])], trips: [...state.trips, ...trips].sort((x, y) => x.landedAt - y.landedAt) },
     photos: b.photos.filter(p => !photoIds.has(p.id)),
   };

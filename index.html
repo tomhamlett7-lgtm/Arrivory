@@ -74,7 +74,12 @@
 </dialog>
 <dialog id="cover" aria-labelledby="cover-title">
   <header><span></span><h2 id="cover-title"></h2><button data-close class="strong">Done</button></header>
-  <p class="note">Tap the photo you want for this country.</p><div id="cover-grid" class="grid"></div>
+  <p class="note">Tap the photo you want for this country.</p><p id="cover-more" class="note" hidden>Only the best ones you picked are here. To change them, open that trip's recap.</p><div id="cover-grid" class="grid"></div>
+</dialog>
+<dialog id="album" aria-labelledby="album-title">
+  <header><span></span><h2 id="album-title">Trip photos</h2><button data-close class="strong">Done</button></header>
+  <input id="file-extra" type="file" accept="image/*" multiple aria-label="Add photos from your library" tabindex="-1">
+  <div id="album-body"></div>
 </dialog>
 <dialog id="stamp" aria-label="Stamp"></dialog>
 <dialog id="places" aria-labelledby="places-title">
@@ -99,7 +104,7 @@
       <li><button class="row tint" id="sign-out">Sign out</button></li><li><button class="row red" id="delete-account">Delete my account</button></li></ul>
     <p id="account-status" class="note" role="status"></p></div>
   <h3>Your data</h3>
-  <ul class="list"><li><button class="row" id="backup"><span class="tint">Back up my trips and photos<small id="backup-when"></small></span></button></li>
+  <ul class="list"><li><button class="row" id="backup"><span class="tint"><span id="backup-name">Back up my trips and photos</span><small id="backup-when"></small></span></button></li>
     <li><label for="file-backup" class="row tint" role="button" tabindex="0">Restore from a backup</label></li>
     <li><button class="row red" id="erase">Delete everything</button></li></ul>
   <p id="data-status" class="note" role="status"></p>

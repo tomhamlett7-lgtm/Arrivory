@@ -90,12 +90,14 @@ const PAGES = {
     }
   },
   async photo(x, b, load, { photo: p, words }) {
-    cover(x, await load(p.photo), 0, 0, W, H);
+    const img = await load(p.photo), high = W * img.naturalHeight / img.naturalWidth, wide = img.naturalWidth > img.naturalHeight * 1.05;
+    // A wide photo is shown whole, across the page, instead of losing its sides.
+    if (wide) { paper(x); x.drawImage(img, 0, (H - high) / 2, W, high); } else cover(x, img, 0, 0, W, H);
     if (!words) return;
-    shade(x, 1650);
-    const y = H - SAFE - 30 - (p.caption ? linesOf(x, p.caption, 66, 500).length * 86 : 0);
-    text(x, p.date, SAFE, y, 58, 600, '#fff');
-    if (p.caption) wrap(x, p.caption, SAFE, y + 90, 66, 500, '#fff');
+    if (!wide) shade(x, 1650);
+    const y = wide ? (H + high) / 2 + 130 : H - SAFE - 30 - (p.caption ? linesOf(x, p.caption, 66, 500).length * 86 : 0);
+    text(x, p.date, SAFE, y, 58, 600, wide ? DIM : '#fff');
+    if (p.caption) wrap(x, p.caption, SAFE, y + 90, 66, 500, wide ? INK : '#fff');
   },
   async place(x, b, load, { place: s }) {
     paper(x, PAPER);
