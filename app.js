@@ -9,7 +9,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2027-01-02.3';
+const VERSION = '2027-01-02.4';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -108,6 +108,10 @@ function checkCountry() {
     } else done("Couldn't find your location. Try again in a moment.");
   }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 0 });
 }
+
+// Only keyboards get the focus ring.
+document.addEventListener('keydown', e => { if (e.key === 'Tab' || e.key.startsWith('Arrow')) document.documentElement.classList.add('keys'); }, true);
+document.addEventListener('pointerdown', () => document.documentElement.classList.remove('keys'), true);
 
 // Tabs
 
@@ -473,9 +477,12 @@ function openPast() {
   $('past-country').innerHTML = `<option value="">Choose</option>${countryOptions('')}`;
   $('past-from').value = $('past-to').value = $('past-problem').textContent = '';
   $('past-from').max = $('past-to').max = today;
+  showDates();
   $('past').showModal();
 }
-$('past-from').onchange = () => { if (!$('past-to').value) $('past-to').value = $('past-from').value; };
+const showDates = () => { for (const id of ['past-from', 'past-to']) $(id).classList.toggle('empty', !$(id).value); };
+$('past').addEventListener('input', showDates);
+$('past-from').onchange = () => { if (!$('past-to').value) $('past-to').value = $('past-from').value; showDates(); };
 $('past-save').onclick = async () => {
   const trip = addPastTrip(data.state, $('past-country').value, $('past-from').value, $('past-to').value, Date.now(), newId());
   if (trip.problem) { $('past-problem').textContent = trip.problem; return; }
