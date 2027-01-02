@@ -1,4 +1,4 @@
-import { addPastTrip, editedPost, WINDOW_HOURS, newState, activeTrip, arrive, windowAt, photoOnDay, dayOf, sectionsOf, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
+import { completionIn, yearsIn, addPastTrip, editedPost, WINDOW_HOURS, newState, activeTrip, arrive, windowAt, photoOnDay, dayOf, sectionsOf, timeLeft, yearsOf, tripsOf, daysUntilOpen, formatsFor, completion, CONTINENTS, flag, readBorders, countryAt, setRegion, reachRegion, regionProgress, citiesToRegions, splitRegions, settleSplit, TERRITORIES } from './logic.js';
 import { data, openStore, write, photoUrl, forgetUrls, loadImage, loadPhoto, fullPicture, putExtra, removePhoto, toBlob, toJpeg, shrink, shrinkTo, scaled } from './store.js';
 import { FORMATS, BACKS, FONTS, loadFont, drawPost, drawCrop, spaceOf, drawScore as paintScore } from './pictures.js';
 import { STICKERS, stickerPicture } from './stickers.js';
@@ -10,7 +10,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2027-01-02.8';
+const VERSION = '2027-01-02.9';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -1020,7 +1020,7 @@ $('play').addEventListener('close', () => { clearTimeout(timer); playing = null;
 
 // World
 
-let library = 'map';
+let library = 'map', worldYear = null; // null is all time
 
 /** When you first landed in each country. */
 function firstLandings() {
@@ -1029,31 +1029,55 @@ function firstLandings() {
   return first;
 }
 
+const worldNow = () => worldYear ? completionIn(data.state, worldYear, Date.now()) : completion(data.state);
+const yearOptions = taken => Array.from({ length: 80 }, (_, i) => new Date().getFullYear() - i).filter(y => !taken.includes(y)).map(y => `<option>${y}</option>`).join('');
+const yearPicker = (code, words, taken = []) => `<select class="tint" data-year-for="${code}" aria-label="Add a year for ${esc(countryName(code))}"><option value="">${words}</option>${yearOptions(taken)}</select>`;
+/** Adds the year just picked for a country. */
+async function addYear(select) {
+  const code = select.dataset.yearFor, year = +select.value, years = data.state.years ??= {};
+  if (!year) return false;
+  years[code] = [...new Set([...(years[code] ?? []), year])];
+  await save();
+  return true;
+}
+
 function renderWorld() {
-  const c = completion(data.state), first = firstLandings();
+  const thisYear = new Date().getFullYear(), c = worldNow(), all = worldYear ? completion(data.state) : c, first = firstLandings();
   const top = `<div class="top"><h1>World completion</h1></div>
     <div class="switch" role="group" aria-label="View"><button data-library="map" aria-pressed="${library === 'map'}">Map</button><button data-library="stamps" aria-pressed="${library === 'stamps'}">Stamps</button></div>`;
-  const add = '<button class="big" id="open-score">Share my score</button><button class="big soft" id="add-places">Add countries you\'ve visited</button>';
+  const add = `<button class="big" id="open-score">Share my ${worldYear && library === 'map' ? 'All Time ' : ''}score</button><button class="big soft" id="add-places">Add countries you've visited</button>`;
   if (library === 'stamps') {
-    $('world').innerHTML = top + stampLibrary(c, first) + add;
-    loadArt([...c.visited]).then(isNew => { if (isNew && tab() === 'world' && library === 'stamps') renderWorld(); });
+    $('world').innerHTML = top + stampLibrary(all, first) + add;
+    loadArt([...all.visited]).then(isNew => { if (isNew && tab() === 'world' && library === 'stamps') renderWorld(); });
     return;
   }
-  const ticked = [...c.visited].reduce((n, code) => n + progress(code).have, 0);
-  const list = [...c.visited].sort((a, b) => (b === data.state.home) - (a === data.state.home) || (first[b] ?? 0) - (first[a] ?? 0) || countryName(a).localeCompare(countryName(b)));
+  // In a year, countries are dated by the landing in that year.
+  const landed = worldYear ? Object.fromEntries(data.state.trips.filter(t => new Date(t.landedAt).getFullYear() === worldYear).sort((a, b) => b.landedAt - a.landedAt).map(t => [t.code, t.landedAt])) : first;
+  const ticked = worldYear ? 0 : [...c.visited].reduce((n, code) => n + progress(code).have, 0);
+  const list = [...c.visited].sort((a, b) => (b === data.state.home) - (a === data.state.home) || (landed[b] ?? 0) - (landed[a] ?? 0) || countryName(a).localeCompare(countryName(b)));
+  const arrow = (by, name, path, off) => `<button data-year-by="${by}" aria-label="${name}" ${off ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg></button>`;
+  const empty = worldYear && !list.length, last = empty && completionIn(data.state, worldYear - 1, Date.now()).visited.size;
   $('world').innerHTML = `${top}
-    <div class="card"><div class="score"><b>${c.percent.toFixed(c.percent > 0 && c.percent < 10 ? 1 : 0)}%</b><span class="dim">${c.have} of ${c.total} countries</span></div><canvas id="map" role="img" aria-label="World map with the countries you've visited filled in"></canvas></div>
+    <div class="switch" role="group" aria-label="Map of"><button data-when="all" aria-pressed="${!worldYear}">All Time</button><button data-when="year" aria-pressed="${!!worldYear}">${!worldYear || worldYear === thisYear ? 'This Year' : worldYear}</button></div>
+    <div class="card">${worldYear ? `<div class="stepper">${arrow(-1, 'Year before', 'M15 5l-7 7 7 7', worldYear <= Math.min(c.first, thisYear - 1))}<b role="status">${worldYear}</b>${arrow(1, 'Year after', 'M9 5l7 7-7 7', worldYear >= thisYear)}</div>` : ''}
+      <div class="score"><b>${percentText(c)}</b><span class="dim">${c.have} of ${c.total} countries${worldYear ? ` in ${worldYear}` : ''}</span></div><canvas id="map" role="img" aria-label="World map with the countries you've visited${worldYear ? ` in ${worldYear}` : ''} filled in"></canvas>
+      ${empty ? `<p class="dim">${worldYear === thisYear ? `Nothing in ${worldYear} yet. Your map fills in as you land in new places.` : `Nothing in ${worldYear}. Been somewhere that year? Add the trip.`}</p>${last ? `<button class="big soft" data-year-by="-1">See ${worldYear - 1}</button>` : ''}<button class="big soft" id="world-past">Add a past trip</button>` : ''}</div>
+    ${worldYear && c.undated.length ? `<h3>No year yet</h3><ul class="list">${c.undated.sort((a, b) => countryName(a).localeCompare(countryName(b))).map(code => `<li><label class="row"><span>${flag(code)} ${esc(countryName(code))}</span>${yearPicker(code, 'Add year')}</label></li>`).join('')}</ul><p class="note">You ticked these by hand, so they only count in All Time until you add a year.</p>` : ''}
     ${add}
-    <h3>Continents</h3><ul class="list">${c.continents.map(k => `<li><div class="bar-row"><div><span>${k.name}</span><span class="dim">${k.have} of ${k.total}</span></div><div class="meter"><i style="width:${k.have / k.total * 100}%"></i></div></div></li>`).join('')}</ul>
-    <div class="head"><h3>Your countries</h3>${ticked ? `<span class="dim">${plural(ticked, 'region')} explored</span>` : ''}</div>
+    ${empty ? '' : `<h3>Continents</h3><ul class="list">${c.continents.map(k => `<li><div class="bar-row"><div><span>${k.name}</span><span class="dim">${k.have} of ${k.total}</span></div><div class="meter"><i style="width:${k.have / k.total * 100}%"></i></div></div></li>`).join('')}</ul>
+    <div class="head"><h3>${worldYear ? `Your ${worldYear}` : 'Your countries'}</h3>${ticked ? `<span class="dim">${plural(ticked, 'region')} explored</span>` : ''}</div>
     <ul class="list">${list.map(code => {
-      const p = progress(code);
-      return `<li><button class="row" data-stamp="${code}"><span>${flag(code)} ${esc(countryName(code))}<small>${code === data.state.home ? 'Home' : first[code] ? show(first[code], { month: 'short', year: 'numeric' }) : 'Added'}${p.total ? `, ${p.have} of ${plural(p.total, 'region')}` : ''}${data.state.split?.[code] ? `<b class="tint"> ${data.state.split[code].length} to update</b>` : ''}</small></span><span class="end chev">${p.total ? `${p.percent}%` : ''}</span></button></li>`;
+      const p = progress(code), when = landed[code] ? show(landed[code], { month: 'short', year: 'numeric' }) : worldYear ? String(worldYear) : code === data.state.home ? 'Home' : data.state.years?.[code]?.length ? yearsIn(data.state, code, Date.now()).join(', ') : 'Added';
+      return `<li><button class="row" data-stamp="${code}"><span>${flag(code)} ${esc(countryName(code))}<small>${code === data.state.home && !worldYear ? 'Home' : when}${p.total ? `, ${p.have} of ${plural(p.total, 'region')}` : ''}${data.state.split?.[code] ? `<b class="tint"> ${data.state.split[code].length} to update</b>` : ''}</small></span><span class="end chev">${p.total ? `${p.percent}%` : ''}</span></button></li>`;
     }).join('')}</ul>
-    <p class="note">Tap a country to tick off its regions. They don't change your world score.</p>
-    <p class="note">The 195 are the members of the United Nations, plus Vatican City and Palestine.${c.territories.length ? ` ${c.territories.map(countryName).map(esc).join(', ')} ${c.territories.length === 1 ? "isn't" : "aren't"} on that list, so ${c.territories.length === 1 ? "it's" : "they're"} shown but not counted.` : ''}</p>`;
+    <p class="note">Tap a country to tick off its regions. They don't change your world score.</p>`}
+    <p class="note">${worldYear ? `Your home country isn't counted in a single year. ` : ''}The 195 are the members of the United Nations, plus Vatican City and Palestine.${c.territories.length ? ` ${c.territories.map(countryName).map(esc).join(', ')} ${c.territories.length === 1 ? "isn't" : "aren't"} on that list, so ${c.territories.length === 1 ? "it's" : "they're"} shown but not counted.` : ''}</p>`;
   paintMap();
 }
+$('world').addEventListener('change', async e => {
+  if (!e.target.dataset.yearFor || !await addYear(e.target)) return;
+  const y = scrollY; renderWorld(); scrollTo(0, y);
+});
 const stampNote = (code, first) => code === data.state.home ? 'HOME' : first[code] ? show(first[code], { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase() : 'VISITED';
 
 // The outlines drawn on stamps, worked out once from the same files as the maps.
@@ -1164,6 +1188,21 @@ $('stamp').addEventListener('close', () => {
   document.querySelector(`#${tab()} [data-stamp="${from}"], #${tab()} [data-do=regions]`)?.focus({ preventScroll: true });
 });
 
+/** The years on a country's sheet. Ones from trips are fixed, and ones added by hand can be tapped off. */
+function yearsRow(code) {
+  const years = yearsIn(data.state, code, Date.now()), fromTrips = yearsIn({ ...data.state, years: {} }, code, Date.now());
+  return `<label class="row"><span>Years visited<small>${years.length ? years.join(', ') : 'Add one to put it on that year\'s map'}</small></span>${yearPicker(code, 'Add year', years)}</label>
+    ${years.some(y => !fromTrips.includes(y)) ? `<div class="chips">${years.filter(y => !fromTrips.includes(y)).map(y => `<button class="chip" data-drop-year="${y}" aria-label="Remove ${y}">${y} ✕</button>`).join('')}</div>` : ''}`;
+}
+$('stamp').addEventListener('change', async e => { if (e.target.dataset.yearFor && await addYear(e.target)) $('stamp-years').innerHTML = yearsRow(stampOpen); });
+$('stamp').addEventListener('click', async e => {
+  const year = +e.target.closest('[data-drop-year]')?.dataset.dropYear;
+  if (!year) return;
+  data.state.years[stampOpen] = data.state.years[stampOpen].filter(y => y !== year);
+  $('stamp-years').innerHTML = yearsRow(stampOpen);
+  await save();
+});
+
 function openStamp(code) {
   stampOpen = code;
   const first = firstLandings(), trips = data.state.trips.filter(t => t.code === code), mine = data.photos.filter(p => p.code === code).sort((a, b) => a.at - b.at);
@@ -1171,7 +1210,7 @@ function openStamp(code) {
     <div class="card one">${countryStamp(code, stampNote(code, first))}</div>
     ${regionCard(code)}
     <ul class="list"><li><div class="row"><span>${code === data.state.home ? 'Home country' : first[code] ? 'First landed' : 'Added by you'}</span><span class="end">${first[code] ? longDate(first[code]) : ''}</span></div></li>
-      ${trips.length ? `<li><div class="row"><span>Trips</span><span class="end">${trips.length}</span></div></li>` : ''}</ul>
+      ${trips.length ? `<li><div class="row"><span>Trips</span><span class="end">${trips.length}</span></div></li>` : ''}${code === data.state.home ? '' : `<li id="stamp-years">${yearsRow(code)}</li>`}</ul>
     ${mine.length ? `<div class="grid">${mine.map(p => `<div class="tile"><img src="${photoUrl(p)}" alt="${esc(p.caption || dateOf(p))}" loading="lazy" decoding="async">${timed(p)}<span>${dateOf(p, shortDate)}</span></div>`).join('')}</div>` : ''}`;
   $('stamp').showModal();
   $('stamp').scrollTop = 0;
@@ -1188,7 +1227,7 @@ async function paintMap() {
   try {
     const rings = await borders();
     if (!$('map')) return;
-    drawMap($('map'), rings, completion(data.state).visited, mapColours($('map')));
+    drawMap($('map'), rings, worldNow().visited, mapColours($('map')));
   } catch { $('map')?.replaceWith(Object.assign(document.createElement('p'), { className: 'dim', textContent: "The map couldn't load. Check your connection." })); }
 }
 const repaint = () => { if (tab() === 'world' && library === 'map') paintMap(); if ($('stamp').open) paintRegions(); };
@@ -1234,6 +1273,9 @@ $('world').addEventListener('click', e => {
   if (b?.id === 'add-places') openPlaces();
   if (b?.id === 'open-score') openScore();
   if (b?.dataset.stamp) openStamp(b.dataset.stamp);
+  if (b?.id === 'world-past') openPast();
+  if (b?.dataset.when) { worldYear = b.dataset.when === 'all' ? null : new Date().getFullYear(); renderWorld(); document.querySelector(`[data-when="${b.dataset.when}"]`).focus(); }
+  if (b?.dataset.yearBy) { const by = b.dataset.yearBy, y = scrollY; worldYear += +by; renderWorld(); scrollTo(0, y); document.querySelector(`.stepper [data-year-by="${by}"]`).focus({ preventScroll: true }); }
   if (b?.dataset.library) { library = b.dataset.library; renderWorld(); document.querySelector(`[data-library="${library}"]`).focus(); }
 });
 $('places-search').addEventListener('input', renderPlaces);
@@ -1245,6 +1287,7 @@ $('places-home').addEventListener('change', async e => {
 $('places-list').addEventListener('click', async e => {
   const code = e.target.closest('button')?.dataset.code, s = data.state;
   if (!code) return;
+  if (s.visited.includes(code) && s.years) delete s.years[code];
   s.visited = s.visited.includes(code) ? s.visited.filter(c => c !== code) : [...s.visited, code];
   renderPlaces();
   document.querySelector(`[data-code="${code}"]`)?.focus({ preventScroll: true });

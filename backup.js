@@ -15,8 +15,8 @@ export function packBackup(state, photos) {
     if (selfie) pictures.push(selfie);
     return { ...p, sizes: [size(photo), size(selfie)] };
   });
-  const { home, covers, visited, regions, split, leftOut, posts, bookMessages } = state;
-  const head = new TextEncoder().encode(JSON.stringify({ home, covers, visited, regions, split, leftOut, posts, bookMessages, trips, photos: list }));
+  const { home, covers, visited, regions, split, leftOut, posts, bookMessages, years } = state;
+  const head = new TextEncoder().encode(JSON.stringify({ home, covers, visited, regions, split, leftOut, posts, bookMessages, years, trips, photos: list }));
   return [MARK, new Uint32Array([head.length]), head, ...pictures];
 }
 
@@ -52,7 +52,8 @@ export async function readBackup(file) {
     for (const [key, e] of Object.entries(d.posts ?? {})) posts[good(ID, key)] = { font: word(e.font, 'clean'), crops: Object.fromEntries(Object.entries(e.crops ?? {}).map(([id, c]) => [good(ID, id), { x: share(c.x), y: share(c.y), z: Math.max(1, share(c.z, 3)) }])),
       stickers: Object.fromEntries(Object.entries(e.stickers ?? {}).map(([f, list]) => [word(f), list.slice(0, 40).map(sticker)])), title: String(e.title ?? '').slice(0, 40), line: String(e.line ?? '').slice(0, 60), back: word(e.back, 'black'), heading: e.heading !== false, labels: e.labels !== false, order: keys(e.order), hidden: keys(e.hidden) };
     for (const [key, words] of Object.entries(d.bookMessages ?? {})) bookMessages[good(ID, key)] = String(words).slice(0, 160);
-    return { posts, bookMessages, home: good(COUNTRY, d.home), visited: d.visited.map(c => good(COUNTRY, c)), trips, photos, regions, split, covers, leftOut: (d.leftOut ?? []).map(id => good(ID, id)) };
+    const years = Object.fromEntries(Object.entries(d.years ?? {}).map(([code, list]) => [good(COUNTRY, code), list.map(y => { if (!Number.isInteger(y) || y < 1900 || y > 2200) throw 0; return y; })]));
+    return { posts, bookMessages, years, home: good(COUNTRY, d.home), visited: d.visited.map(c => good(COUNTRY, c)), trips, photos, regions, split, covers, leftOut: (d.leftOut ?? []).map(id => good(ID, id)) };
   } catch { throw new Error(BROKEN); }
 }
 
@@ -67,9 +68,11 @@ export function mergeBackup(state, photos, b) {
   const regions = { ...state.regions }, split = { ...state.split };
   for (const code in b.regions) regions[code] = { ...b.regions[code], ...regions[code] };
   for (const code in b.split) split[code] ??= b.split[code];
+  const years = { ...state.years };
+  for (const code in b.years) years[code] = [...new Set([...(years[code] ?? []), ...b.years[code]])];
   const open = trips.findLast(t => !t.endedAt);
   return {
-    state: { ...state, home: empty ? b.home : state.home, current: open ? open.code : state.current, regions, split, covers: { ...b.covers, ...state.covers }, posts: { ...b.posts, ...state.posts }, bookMessages: { ...b.bookMessages, ...state.bookMessages },
+    state: { ...state, years, home: empty ? b.home : state.home, current: open ? open.code : state.current, regions, split, covers: { ...b.covers, ...state.covers }, posts: { ...b.posts, ...state.posts }, bookMessages: { ...b.bookMessages, ...state.bookMessages },
       leftOut: [...new Set([...(state.leftOut ?? []), ...b.leftOut.filter(id => !photoIds.has(id))])],
       visited: [...new Set([...state.visited, ...b.visited])], trips: [...state.trips, ...trips].sort((x, y) => x.landedAt - y.landedAt) },
     photos: b.photos.filter(p => !photoIds.has(p.id)),

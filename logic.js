@@ -153,8 +153,22 @@ for (const k in CONTINENTS) CONTINENTS[k] = CONTINENTS[k].split(' ');
 // Places people collect that aren't counted in the 195.
 export const TERRITORIES = 'AW AI AX BM BQ CK CW KY FK FO GG GI GP GL GF GU HK IM JE XK MO MF MP MS MQ YT NC NU PN PR PF RE SH SX TC TW VG VI'.split(' ');
 
-export function completion(state) {
-  const visited = new Set([state.home, ...state.visited, ...state.trips.map(t => t.code)]);
+/** The years someone was in a country: from their trips, and any they've added by hand in `state.years`. */
+export function yearsIn(state, code, now) {
+  const years = new Set(state.years?.[code]);
+  for (const t of state.trips) if (t.code === code) for (let y = new Date(t.landedAt).getFullYear(), last = new Date(t.endedAt ?? now).getFullYear(); y <= last; y++) years.add(y);
+  return [...years].sort((a, b) => b - a);
+}
+
+/** World completion for one year. Home isn't counted, or every year would start at one. `undated` are countries with no year yet. */
+export function completionIn(state, year, now) {
+  const all = [...completion(state).visited], when = new Map(all.map(code => [code, yearsIn(state, code, now)]));
+  return { ...completion(state, all.filter(code => when.get(code).includes(year))), undated: all.filter(code => code !== state.home && !when.get(code).length), first: Math.min(...[...when.values()].flat()) };
+}
+
+/** World completion for all time, or for the countries in `codes`. */
+export function completion(state, codes = [state.home, ...state.visited, ...state.trips.map(t => t.code)]) {
+  const visited = new Set(codes);
   const continents = Object.entries(CONTINENTS).map(([name, codes]) =>
     ({ name, total: codes.length, have: codes.filter(c => visited.has(c)).length }));
   const total = continents.reduce((n, c) => n + c.total, 0), have = continents.reduce((n, c) => n + c.have, 0);

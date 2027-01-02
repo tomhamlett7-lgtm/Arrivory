@@ -349,3 +349,24 @@ test('edited posts and book messages survive a backup', async () => {
   await assert.rejects(B.readBackup(packed(from)));
   assert.equal(state.bookMessages.t1, 'For Sam');
 });
+
+test('a year only counts countries from that year, without home', () => {
+  const s = L.newState('GB'), now = at(2027, 1, 2), year = y => [...L.completionIn(s, y, now).visited].sort().join();
+  s.visited = ['FR', 'US', 'JM'];
+  s.years = { US: [2019, 2026] };
+  s.trips = [{ id: 'a', code: 'ES', landedAt: at(2026, 7, 4), endedAt: at(2026, 7, 9) }, { id: 'b', code: 'IT', landedAt: at(2026, 12, 29), endedAt: null }];
+  assert.equal(year(2026), 'ES,IT,US');
+  assert.equal(year(2027), 'IT'); // still there after New Year
+  assert.equal(year(2019), 'US');
+  const c = L.completionIn(s, 2026, now);
+  assert.deepEqual([c.have, c.total, c.undated, c.first], [3, 195, ['FR', 'JM'], 2019]);
+  assert.equal(L.completion(s).have, 6);
+  assert.equal(L.completionIn(L.newState('GB'), 2027, now).have, 0);
+});
+
+test('years added by hand survive a backup, and join ones already here', async () => {
+  const from = real();
+  from.state.years = { US: [2019] };
+  const b = await B.readBackup(packed(from));
+  assert.deepEqual(B.mergeBackup({ ...L.newState('GB'), years: { US: [2024] } }, [], b).state.years, { US: [2024, 2019] });
+});
