@@ -167,12 +167,10 @@ textarea{display:block;width:100%;border:0;background:none;color:inherit;font:in
 .timed{position:absolute;left:8px;top:8px;width:24px;height:24px;border-radius:50%;background:#000a;color:#fff;display:grid;place-items:center}
 .timed svg{width:16px;stroke-width:2.2}
 #album-body{display:grid;gap:16px}#album-count{margin-bottom:4px}#file-extra{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-#past .row{position:relative}#past .row :is(select,input){padding:0}#past input{min-width:150px;text-align:right}
-#past input::-webkit-date-and-time-value{text-align:right}
-/* An iPhone shows nothing at all in an empty date. */
-.choose{display:none;position:absolute;right:16px;color:var(--tint);pointer-events:none}
-#past .empty{color:#0000}.empty::-webkit-calendar-picker-indicator{opacity:0}.empty+.choose{display:block}
-@media (hover:hover){#past .empty:focus{color:var(--tint)}.empty:focus+.choose{display:none}}
+#past .row select{padding:0}#past input{min-width:150px;text-align:right}.day{display:none}
+/* On a phone the app writes the date itself and the real field lies over the row, unseen. An iPhone shows nothing in an empty date, and two texts could overlap. */
+@media (hover:none){#past .row{position:relative}.day{display:block;color:var(--tint)}
+#past input{appearance:none;position:absolute;inset:0;width:100%;height:100%;max-width:none;margin:0;opacity:0}.keys #past .row:focus-within{outline:3px solid var(--tint)}}
 .busy{opacity:.5;pointer-events:none}
 #album .tile:not(.on) img{opacity:.6}
 #detail .photo.wide{aspect-ratio:auto;width:100%}.slide>img.wide{object-fit:contain}

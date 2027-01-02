@@ -9,7 +9,7 @@ import { packBackup, readBackup, mergeBackup } from './backup.js';
 import { stamp, stampPicture, outline } from './stamps.js';
 
 // Change this and version.json together with every release, so open apps know to update.
-const VERSION = '2027-01-02.4';
+const VERSION = '2027-01-02.5';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -472,17 +472,31 @@ function openAlbum(id = null) {
   $('album').scrollTop = 0;
 }
 
+let lastChosen = false, dateWatch = 0;
 function openPast() {
   const d = new Date(), today = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   $('past-country').innerHTML = `<option value="">Choose</option>${countryOptions('')}`;
   $('past-from').value = $('past-to').value = $('past-problem').textContent = '';
   $('past-from').max = $('past-to').max = today;
+  lastChosen = false;
   showDates();
   $('past').showModal();
+  clearInterval(dateWatch); dateWatch = setInterval(showDates, 300); // an iPhone's date picker doesn't always say when it fills a date in
 }
-const showDates = () => { for (const id of ['past-from', 'past-to']) $(id).classList.toggle('empty', !$(id).value); };
-$('past').addEventListener('input', showDates);
-$('past-from').onchange = () => { if (!$('past-to').value) $('past-to').value = $('past-from').value; showDates(); };
+/** Writes both dates from what the fields really hold. The last day follows the first until it's been chosen itself. */
+function showDates() {
+  const from = $('past-from'), to = $('past-to');
+  if (from.value && (!lastChosen || (to.value && to.value < from.value)) && to.value !== from.value && document.activeElement !== to) to.value = from.value;
+  for (const x of [from, to]) {
+    const text = x.value ? longDate(new Date(x.value + 'T12:00')) : 'Choose';
+    if ($(x.id + '-text').textContent !== text) $(x.id + '-text').textContent = text;
+  }
+}
+for (const type of ['input', 'change', 'focusout']) $('past').addEventListener(type, e => {
+  if (type !== 'focusout') { $('past-problem').textContent = ''; if (e.target === $('past-to')) lastChosen = true; }
+  showDates();
+});
+$('past').addEventListener('close', () => clearInterval(dateWatch));
 $('past-save').onclick = async () => {
   const trip = addPastTrip(data.state, $('past-country').value, $('past-from').value, $('past-to').value, Date.now(), newId());
   if (trip.problem) { $('past-problem').textContent = trip.problem; return; }

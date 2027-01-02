@@ -84,8 +84,8 @@
 <dialog id="past" aria-labelledby="past-title">
   <header><button data-close>Cancel</button><h2 id="past-title">Add a past trip</h2><button id="past-save" class="strong">Next</button></header>
   <ul class="list"><li><label class="row" for="past-country">Country<select id="past-country"></select></label></li>
-    <li><label class="row" for="past-from">First day<input id="past-from" type="date"><span class="choose" aria-hidden="true">Choose</span></label></li>
-    <li><label class="row" for="past-to">Last day<input id="past-to" type="date"><span class="choose" aria-hidden="true">Choose</span></label></li></ul>
+    <li><label class="row" for="past-from">First day<span class="day" id="past-from-text" aria-hidden="true"></span><input id="past-from" type="date"></label></li>
+    <li><label class="row" for="past-to">Last day<span class="day" id="past-to-text" aria-hidden="true"></span><input id="past-to" type="date"></label></li></ul>
   <p class="note">Next, add your photos. Each one goes on the day it was taken. The country counts in your World tab too.</p>
   <p id="past-problem" class="problem note" role="alert"></p>
 </dialog>
